@@ -25,3 +25,10 @@ package/*.xml
 .DS_Store
 __pycache__/
 *.pyc
+
+# Windows Phase 1 build artifacts
+windows/dist/
+windows/dist_pkg/
+windows/build_tmp/
+windows/*.ico
+windows/*.zip
