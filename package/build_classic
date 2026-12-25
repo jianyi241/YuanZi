@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=1.2.1
+src=build/fix120/Release/Squirrel.app
+test -f "$src/Contents/MacOS/Squirrel"
+codesign --verify --strict --deep "$src"
+stage=$(mktemp -d "$PWD/build/classic.XXXXXX")
+echo "Staging $stage"
+mkdir "$stage/root" "$stage/resources"
+app="$stage/root/Squirrel.app"
+ditto "$src" "$app"
+for key in CFBundleVersion CFBundleShortVersionString; do
+  plutil -replace "$key" -string "$version" "$app/Contents/Info.plist"
+done
+codesign --force --sign - --entitlements resources/Squirrel.entitlements "$app"
+codesign --verify --strict --deep "$app"
+bash -n package/classic/postinstall
+pkgbuild --root "$stage/root" --component-plist package/Squirrel-component.plist \
+  --identifier im.rime.inputmethod.Squirrel --version "$version" \
+  --install-location '/Library/Input Methods' --scripts package/classic "$stage/Squirrel-component.pkg"
+cp -R package/*.lproj package/conclusion.html "$stage/resources/"
+sed "s/@VERSION@/$version/g;s/arm64,x86_64/arm64/g" package/Distribution > "$stage/Distribution"
+out="Yuanzi-$version-arm64.pkg"
+productbuild --distribution "$stage/Distribution" --package-path "$stage" --resources "$stage/resources" "$stage/$out"
+pkgutil --expand-full "$stage/$out" "$stage/check"
+component="$stage/check/Squirrel-component.pkg"
+cmp package/classic/postinstall "$component/Scripts/postinstall"
+codesign --verify --strict --deep "$component/Payload/Squirrel.app"
+diff -rq "$src/Contents/SharedSupport" "$component/Payload/Squirrel.app/Contents/SharedSupport"
+mv "$stage/$out" package/
+cd package
+shasum -a 256 "$out" > "$out.sha256"

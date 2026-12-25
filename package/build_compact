@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+stage=build/fix120
+if [[ "${1:-}" != "--reuse-frames" ]]; then
+  mkdir -p "$stage"
+  swiftc -O sources/SkinFrames.swift scripts/pack_frames.swift -o "$stage/encode"
+  python3 scripts/pack_skins.py "$stage/skins" "$stage/encode"
+fi
+for skin in data/skins/*/skin.json; do
+  cmp "$skin" "$stage/skins/${skin#data/skins/}"
+done
+root="$stage/Release"
+app="$root/Squirrel.app"
+contents="$app/Contents"
+mkdir -p "$root" "$stage/scripts"
+rsync -a --delete --exclude=/Contents/SharedSupport/ build/Build/Products/Release/Squirrel.app/ "$app/"
+mkdir -p "$contents/SharedSupport"
+plutil -replace CFBundleVersion -string 1.2.0 "$contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string 1.2.0 "$contents/Info.plist"
+swiftc -O -target arm64-apple-macosx13.0 -module-name Squirrel -I "$(xcrun --show-sdk-path)/System/Library/Frameworks/Tk.framework/Headers" -parse-as-library -enable-bare-slash-regex \
+    -import-objc-header sources/Squirrel-Bridging-Header.h -I librime/dist/include \
+    -F Frameworks -framework Sparkle lib/librime.1.dylib \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks sources/*.swift -o "$contents/MacOS/Squirrel"
+rsync -a --delete data/plum/ data/rime_ice/ data/opencc "$stage/skins" data/squirrel.yaml data/hanzi_metadata.json "$contents/SharedSupport/"
+for plugin in lua octagram; do test -f "$contents/Frameworks/rime-plugins/librime-$plugin.dylib"; done
+xattr -cr "$app"
+if [[ ! -L "$contents/MacOS/rime-install" ]]; then
+  mv "$contents/MacOS/rime-install" "$contents/Resources/"
+  ln -s ../Resources/rime-install "$contents/MacOS/rime-install"
+fi
+codesign --force --sign - --entitlements resources/Squirrel.entitlements "$app"
+codesign --verify --deep --strict "$app"
+bash -n scripts/postinstall
+cp scripts/postinstall "$stage/scripts/"
+pkgbuild --root "$root" --component-plist package/Squirrel-component.plist --identifier im.rime.inputmethod.Squirrel --version 1.2.0 --install-location '/Library/Input Methods' --scripts "$stage/scripts" package/Yuanzi-1.2.0-arm64.pkg

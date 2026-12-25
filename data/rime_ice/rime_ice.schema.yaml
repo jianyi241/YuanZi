@@ -1,0 +1,189 @@
+# Rime schema - 雾凇拼音（现代简体・表情候选・AI 自学习词库）
+# encoding: utf-8
+
+schema:
+  schema_id: rime_ice
+  dependencies: [ice_lookup]
+  name: 雾凇拼音
+  version: "2026-12-23"
+  author:
+    - iDvel (rime-ice)
+  description: |
+    现代简体中文拼音方案：基于雾凇拼音 8105 常用字表 + 现代高频词库，
+    常用字词稳居前排，支持输入词关联 Emoji 直接进入待选词，支持 AI 找字自动入库。
+
+switches:
+  - name: ascii_mode
+    reset: 0
+    states: [ 中文, 西文 ]
+    abbrev: [ 中, Ａ ]
+  - name: emoji
+    reset: 1
+    states: [ 表情关, 表情开 ]
+  - name: full_shape
+    states: [ 半角, 全角 ]
+  - name: traditionalization
+    reset: 0
+    states: [ 简, 繁 ]
+  - name: ascii_punct
+    states: [ 。，, ．， ]
+
+engine:
+  processors:
+    - ascii_composer
+    - recognizer
+    - key_binder
+    - speller
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - ascii_segmentor
+    - matcher
+    - abc_segmentor
+    - punct_segmentor
+    - fallback_segmentor
+  translators:
+    - punct_translator
+    - table_translator@custom_phrase
+    - script_translator
+    - lua_translator@*ice_swap
+  filters:
+    - lua_filter@*ice_rank
+    - simplifier@emoji
+    - simplifier@traditionalize
+    - uniquifier
+
+speller:
+  alphabet: zyxwvutsrqponmlkjihgfedcba
+  delimiter: " '"
+  algebra:
+    - erase/^hm$/
+    - erase/^m$/
+    - erase/^n$/
+    - erase/^ng$/
+    - abbrev/^([a-z]).+$/$1/
+    - abbrev/^([zcs]h).+$/$1/
+    - derive/^([nl])ve$/$1ue/
+    - derive/^([jqxy])u/$1v/
+    - derive/^([nl])ue$/$1ve/
+    - derive/^([jqxy])v/$1u/
+
+grammar:
+  language: zh-hans-t-essay-bgw
+
+translator:
+  contextual_suggestions: false
+  max_homophones: 7
+  max_homographs: 7
+  dictionary: rime_ice
+  enable_user_dict: true
+  enable_correction: false
+  enable_sentence: true
+  enable_completion: true
+  enable_word_completion: true
+  initial_quality: 1.2
+  preedit_format:
+    - xform/([jqx])v/$1u/
+    - xform/([nl])v/$1ü/
+    - xform/([nl])ue/$1üe/
+
+custom_phrase:
+  dictionary: ""
+  user_dict: custom_phrase
+  db_class: stabledb
+  enable_completion: false
+  enable_sentence: false
+  initial_quality: 1.0
+
+emoji:
+  opencc_config: emoji.json
+  option_name: emoji
+  tips: none
+
+traditionalize:
+  option_name: traditionalization
+  opencc_config: s2t.json
+  tips: none
+
+punctuator:
+  full_shape:
+    ' ' : { commit: '　' }
+    ',' : { commit: ， }
+    '.' : { commit: 。 }
+    '<' : { commit: 《 }
+    '>' : { commit: 》 }
+    '/' : { commit: 、 }
+    '?' : { commit: ？ }
+    ';' : { commit: ； }
+    ':' : { commit: ： }
+    '''' : { pair: [ '‘', '’' ] }
+    '"' : { pair: [ '“', '”' ] }
+    '\' : { commit: 、 }
+    '|' : { commit: ｜ }
+    '`' : { commit: · }
+    '~' : { commit: ～ }
+    '!' : { commit: ！ }
+    '@' : { commit: ＠ }
+    '#' : { commit: ＃ }
+    '%' : { commit: ％ }
+    '$' : { commit: ￥ }
+    '^' : { commit: …… }
+    '&' : { commit: ＆ }
+    '*' : { commit: ＊ }
+    '(' : { commit: （ }
+    ')' : { commit: ） }
+    '-' : { commit: － }
+    '_' : { commit: —— }
+    '+' : { commit: ＋ }
+    '=' : { commit: ＝ }
+    '[' : { commit: 【 }
+    ']' : { commit: 】 }
+    '{' : { commit: 「 }
+    '}' : { commit: 」 }
+  half_shape:
+    ',' : { commit: ， }
+    '.' : { commit: 。 }
+    '<' : { commit: 《 }
+    '>' : { commit: 》 }
+    '/' : { commit: '/' }
+    '?' : { commit: ？ }
+    ';' : { commit: ； }
+    ':' : { commit: ： }
+    '''' : { pair: [ '‘', '’' ] }
+    '"' : { pair: [ '“', '”' ] }
+    '\' : { commit: 、 }
+    '|' : { commit: ｜ }
+    '`' : { commit: · }
+    '~' : { commit: ～ }
+    '!' : { commit: ！ }
+    '@' : { commit: '@' }
+    '#' : { commit: '#' }
+    '%' : { commit: '%' }
+    '$' : { commit: ￥ }
+    '^' : { commit: …… }
+    '&' : { commit: '&' }
+    '*' : { commit: '*' }
+    '(' : { commit: （ }
+    ')' : { commit: ） }
+    '-' : { commit: '-' }
+    '_' : { commit: —— }
+    '+' : { commit: '+' }
+    '=' : { commit: '=' }
+    '[' : { commit: 【 }
+    ']' : { commit: 】 }
+    '{' : { commit: 「 }
+    '}' : { commit: 」 }
+
+key_binder:
+  import_preset: default
+  bindings:
+    - { when: always, accept: Control+Shift+4, toggle: traditionalization }
+    - { when: always, accept: Control+Shift+dollar, toggle: traditionalization }
+
+recognizer:
+  import_preset: default
+  patterns:
+    punct: ''
+    reverse_lookup: ''

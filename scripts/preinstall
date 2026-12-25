@@ -1,0 +1,25 @@
+#!/bin/bash
+set -e
+
+login_user=$(/usr/bin/stat -f%Su /dev/console)
+squirrel_app_root="${DSTROOT:-${2:-/Library/Input Methods}}/Squirrel.app"
+squirrel_executable="${squirrel_app_root}/Contents/MacOS/Squirrel"
+user_uid=$(/usr/bin/id -u "$login_user")
+
+run_as_user() {
+    /bin/launchctl asuser "$user_uid" /usr/bin/sudo -H -u "$login_user" "$@"
+}
+
+# 1. Disable old input source from macOS Keyboard Input Sources & quit old Squirrel process
+if [[ -x "$squirrel_executable" ]]; then
+    run_as_user "$squirrel_executable" --disable-input-source > /dev/null 2>&1 || true
+    run_as_user "$squirrel_executable" --quit > /dev/null 2>&1 || true
+fi
+run_as_user /usr/bin/killall Squirrel > /dev/null 2>&1 || true
+
+# 2. Cleanly remove old Squirrel.app bundle (preserves all personal data in ~/Library/Rime)
+if [[ -d "$squirrel_app_root" ]]; then
+    /bin/rm -rf "$squirrel_app_root"
+fi
+
+exit 0

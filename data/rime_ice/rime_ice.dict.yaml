@@ -1,0 +1,12 @@
+# Rime dictionary - 雾凇拼音现代简体核心词库
+# encoding: utf-8
+
+---
+name: rime_ice
+version: "2026-12-22"
+import_tables:
+  - cn_dicts/8105     # 8105 现代通用规范单字表（精准常用字频）
+  - cn_dicts/base     # 现代基础高频词库
+  - cn_dicts/ext      # 现代扩展词库
+  - cn_dicts/others   # 补充常用词
+...

@@ -1,0 +1,71 @@
+#!/bin/bash
+set -e
+
+login_user=$(/usr/bin/stat -f%Su /dev/console)
+squirrel_app_root="${DSTROOT:-${2:-/Library/Input Methods}}/Squirrel.app"
+squirrel_executable="${squirrel_app_root}/Contents/MacOS/Squirrel"
+user_uid=$(/usr/bin/id -u "$login_user")
+lsreg="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+run_as_user() {
+    /bin/launchctl asuser "$user_uid" /usr/bin/sudo -H -u "$login_user" "$@"
+}
+
+# 1. Retire legacy workaround Lua script & auto-heal invalid color_scheme in squirrel.custom.yaml
+/usr/bin/sudo -H -u "${login_user}" /bin/bash -c '
+    file="$HOME/Library/Rime/lua/ice_rank.lua"
+    if [[ -f "$file" && ! -L "$file" ]]; then
+        hash=$(/usr/bin/shasum -a 256 "$file")
+        if [[ "${hash%% *}" == e0f61fc4deeb9bc5b4f4366440f03b52d73e9d78e6c0883eba3cf1e9b0de71d1 ]]; then
+            /bin/mv -n "$file" "$file.legacy-$(/bin/date +%s)"
+        fi
+    fi
+
+    sq="$HOME/Library/Rime/squirrel.custom.yaml"
+    if [[ -f "$sq" ]]; then
+        /usr/bin/sed -i "" -E "s|^([[:space:]]*style/color_scheme:)[[:space:]]*.*|\1 columbina_01|" "$sq"
+        if ! /usr/bin/grep -q "style/candidate_list_layout:" "$sq"; then
+            /usr/bin/sed -i "" -E "s|^([[:space:]]*style/color_scheme: columbina_01)|\1\n  style/candidate_list_layout: linear|" "$sq"
+        fi
+    fi
+
+    # Remove any older hot-reload web_hub.html override so the newly installed bundle takes effect
+    /bin/rm -f "$HOME/Library/Rime/web_hub.html"
+' || true
+
+# 2. Verify signature without modifying the sealed .app bundle
+/usr/bin/codesign --verify --strict "$squirrel_app_root"
+
+# 3. Evict any stale build-directory Squirrel.app entries from LaunchServices,
+#    then register only /Library/Input Methods/Squirrel.app cleanly.
+while IFS= read -r candidate_path; do
+    if [[ -n "$candidate_path" && "$candidate_path" != "$squirrel_app_root" && -e "$candidate_path" ]]; then
+        "$lsreg" -u "$candidate_path" > /dev/null 2>&1 || true
+        run_as_user "$lsreg" -u "$candidate_path" > /dev/null 2>&1 || true
+    fi
+done < <("$lsreg" -dump 2>/dev/null | /usr/bin/awk '
+    /^path:/ { sub(/^path:[[:space:]]+/, ""); sub(/[[:space:]]+\(0x[0-9a-fA-F]+\)$/, ""); p=$0 }
+    /^identifier:[[:space:]]+im\.rime\.inputmethod\.Squirrel$/ { if (p != "") print p }
+')
+
+"$lsreg" -f "$squirrel_app_root" > /dev/null 2>&1 || true
+run_as_user "$lsreg" -f "$squirrel_app_root" > /dev/null 2>&1 || true
+
+# 4. Refresh invisible IMK/TIS XPC daemon (no TextInputMenuAgent killall -> zero menu bar black-oval flicker),
+#    register new input source, and launch Squirrel.app so IMKServer is immediately alive.
+run_as_user /usr/bin/killall com.apple.hiservices-xpcservice > /dev/null 2>&1 || true
+/bin/sleep 0.3
+"$squirrel_executable" --register-input-source > /dev/null 2>&1 || true
+run_as_user "$squirrel_executable" --register-input-source > /dev/null 2>&1 || true
+run_as_user /usr/bin/open -g "$squirrel_app_root" > /dev/null 2>&1 || true
+
+# 5. Re-register once 2s after PackageKit finalizes bundle timestamps, ensure Squirrel is running,
+#    then open Keyboard Settings so the user can add「原字」cleanly.
+(
+    /bin/sleep 2
+    "$squirrel_executable" --register-input-source > /dev/null 2>&1 || true
+    /bin/launchctl asuser "$user_uid" /usr/bin/sudo -H -u "$login_user" "$squirrel_executable" --register-input-source > /dev/null 2>&1 || true
+    /bin/launchctl asuser "$user_uid" /usr/bin/sudo -H -u "$login_user" /usr/bin/open -g "$squirrel_app_root" > /dev/null 2>&1 || true
+    /bin/launchctl asuser "$user_uid" /usr/bin/sudo -H -u "$login_user" /usr/bin/open "x-apple.systempreferences:com.apple.Keyboard-Settings.extension" > /dev/null 2>&1 || true
+) < /dev/null > /dev/null 2>&1 &
+exit 0
