@@ -1553,6 +1553,37 @@ final class SquirrelWebHub {
     }
   }
 
+  private func mergeCustomPhraseTexts(_ texts: [String]) -> String {
+    var order: [String] = []
+    var best: [String: (word: String, code: String, weight: Int)] = [:]
+    for text in texts {
+      for line in text.components(separatedBy: .newlines) {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
+        let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 2 else { continue }
+        let word = parts[0].trimmingCharacters(in: .whitespaces)
+        let code = parts[1].trimmingCharacters(in: .whitespaces)
+        let weight = parts.count >= 3 ? (Int(parts[2].trimmingCharacters(in: .whitespaces)) ?? 100) : 100
+        guard !word.isEmpty, !code.isEmpty else { continue }
+        let key = "\(word)\t\(code)"
+        if let existing = best[key] {
+          if weight > existing.weight { best[key] = (word, code, weight) }
+        } else {
+          order.append(key)
+          best[key] = (word, code, weight)
+        }
+      }
+    }
+    var lines = ["# Rime table - 原字多端合并自定义短语词库", "# 格式：字词<Tab>拼音<Tab>权重"]
+    for key in order {
+      if let e = best[key] {
+        lines.append("\(e.word)\t\(e.code)\t\(e.weight)")
+      }
+    }
+    return lines.joined(separator: "\n") + "\n"
+  }
+
   private func performR2Push() -> [String: Any] {
     let cfg = R2Config.load()
     guard cfg.isConfigured else {
@@ -1560,30 +1591,56 @@ final class SquirrelWebHub {
     }
     do {
       let client = SquirrelR2Client(config: cfg)
+      let devPrefix = "yuanzi/devices/\(cfg.deviceId)"
       let zipData = try buildPersonalBackupZipData()
+      // 1. Per-device isolated backup (never overwrites other devices like Windows gaming PC)
+      try client.putObject(key: "\(devPrefix)/backup.zip", data: zipData, contentType: "application/zip")
       try client.putObject(key: "yuanzi/backup-mac.zip", data: zipData, contentType: "application/zip")
 
+      // 2. Multi-device conflict-free merge for custom_phrase.txt
       let phraseURL = SquirrelApp.userDir.appendingPathComponent("custom_phrase.txt")
-      if let phraseData = try? Data(contentsOf: phraseURL) {
-        try client.putObject(key: "yuanzi/custom_phrase.txt", data: phraseData, contentType: "text/plain; charset=utf-8")
+      let localPhrase = (try? String(contentsOf: phraseURL, encoding: .utf8)) ?? ""
+      if !localPhrase.isEmpty {
+        try client.putObject(key: "\(devPrefix)/custom_phrase.txt", data: Data(localPhrase.utf8), contentType: "text/plain; charset=utf-8")
+      }
+      var allPhraseTexts: [String] = []
+      if !localPhrase.isEmpty { allPhraseTexts.append(localPhrase) }
+      if let remoteShared = try? client.getObject(key: "yuanzi/custom_phrase.txt"),
+         let str = String(data: remoteShared, encoding: .utf8) {
+        allPhraseTexts.append(str)
+      }
+      let existingObjs = (try? client.listObjects(prefix: "yuanzi/devices/")) ?? []
+      for obj in existingObjs where obj.key.hasSuffix("/custom_phrase.txt") && obj.key != "\(devPrefix)/custom_phrase.txt" {
+        if let d = try? client.getObject(key: obj.key), let str = String(data: d, encoding: .utf8) {
+          allPhraseTexts.append(str)
+        }
+      }
+      if !allPhraseTexts.isEmpty {
+        let merged = mergeCustomPhraseTexts(allPhraseTexts)
+        try client.putObject(key: "yuanzi/custom_phrase.txt", data: Data(merged.utf8), contentType: "text/plain; charset=utf-8")
+        if merged != localPhrase {
+          try? merged.write(to: phraseURL, atomically: true, encoding: .utf8)
+        }
       }
 
       let now = Date()
       let iso = ISO8601DateFormatter().string(from: now)
       let manifestObj: [String: Any] = [
         "app": "原字",
+        "platform": "macOS",
         "deviceId": cfg.deviceId,
         "updatedAt": iso,
         "backupZipBytes": zipData.count
       ]
       let manifestData = (try? JSONSerialization.data(withJSONObject: manifestObj, options: [.prettyPrinted])) ?? Data("{}".utf8)
+      try client.putObject(key: "\(devPrefix)/manifest.json", data: manifestData, contentType: "application/json")
       try client.putObject(key: "yuanzi/manifest.json", data: manifestData, contentType: "application/json")
 
       let files = try client.listObjects(prefix: "yuanzi/")
       let fmt = DateFormatter()
       fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
       let timeStr = fmt.string(from: now)
-      let status = "已上传至 R2（共 \(files.count) 个云端文件，备份包 \(formatBytes(Int64(zipData.count)))）"
+      let status = "已多端同步至 R2（设备 \(cfg.deviceId)，共 \(files.count) 个云端文件）"
       UserDefaults.standard.set(now.timeIntervalSince1970, forKey: R2Config.lastSyncTimeKey)
       UserDefaults.standard.set(status, forKey: R2Config.lastSyncStatusKey)
       UserDefaults.standard.synchronize()
