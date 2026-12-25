@@ -28,18 +28,26 @@ struct R2Config {
   static let lastSyncTimeKey = "YuanziR2LastSyncTime"
   static let lastSyncStatusKey = "YuanziR2LastSyncStatus"
 
-  static func load() -> R2Config {
-    let ud = UserDefaults.standard
-    let defaultDev = (Host.current().localizedName ?? "mac")
+  static func sanitizeDeviceId(_ raw: String) -> String {
+    let cleaned = raw
+      .trimmingCharacters(in: .whitespacesAndNewlines)
       .lowercased()
       .replacingOccurrences(of: " ", with: "-")
-      .filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+      .filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
+    return cleaned.isEmpty ? "mac" : String(cleaned.prefix(48))
+  }
+
+  static func load() -> R2Config {
+    let ud = UserDefaults.standard
+    let defaultDev = sanitizeDeviceId(Host.current().localizedName ?? "mac")
+    let savedDev = ud.string(forKey: deviceIdKey) ?? ""
+    let dev = savedDev.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? defaultDev : sanitizeDeviceId(savedDev)
     return R2Config(
       endpoint: (ud.string(forKey: endpointKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
       bucket: (ud.string(forKey: bucketKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
       accessKey: (ud.string(forKey: accessKeyKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
       secretKey: (ud.string(forKey: secretKeyKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-      deviceId: ud.string(forKey: deviceIdKey) ?? (defaultDev.isEmpty ? "mac" : defaultDev)
+      deviceId: dev
     )
   }
 
@@ -49,7 +57,7 @@ struct R2Config {
     ud.set(bucket.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")), forKey: Self.bucketKey)
     ud.set(accessKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Self.accessKeyKey)
     ud.set(secretKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Self.secretKeyKey)
-    ud.set(deviceId.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Self.deviceIdKey)
+    ud.set(Self.sanitizeDeviceId(deviceId), forKey: Self.deviceIdKey)
     ud.synchronize()
   }
 }
@@ -180,18 +188,26 @@ final class SquirrelR2Client {
 
   private func executeSync(_ req: URLRequest) throws -> (Data, Int) {
     let sem = DispatchSemaphore(value: 0)
+    let lock = NSLock()
     var outData = Data()
     var outStatus = 0
     var outError: Error?
 
     let task = URLSession.shared.dataTask(with: req) { data, resp, err in
+      lock.lock()
       if let data { outData = data }
       if let http = resp as? HTTPURLResponse { outStatus = http.statusCode }
       outError = err
+      lock.unlock()
       sem.signal()
     }
     task.resume()
-    _ = sem.wait(timeout: .now() + 35)
+    if sem.wait(timeout: .now() + 35) == .timedOut {
+      task.cancel()
+      throw NSError(domain: "R2", code: -1001, userInfo: [NSLocalizedDescriptionKey: "连接 R2 超时（35 秒），请检查网络或 Endpoint 地址"])
+    }
+    lock.lock()
+    defer { lock.unlock() }
     if let err = outError { throw err }
     return (outData, outStatus)
   }

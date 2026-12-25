@@ -881,6 +881,9 @@
 <script>
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
+function escHtml(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 let toastTimer;
 function toast(msg) {
   const el = $('#toast');
@@ -1090,10 +1093,10 @@ function renderWeightTable() {
   tbody.innerHTML = rows.map((r, i) => `
     <tr>
       <td style="color:var(--muted)">${i + 1}</td>
-      <td style="font-weight:700;font-size:14.5px;color:var(--text);">${r.word}</td>
-      <td><code style="color:#3b82f6;background:#eff6ff;padding:2px 7px;border-radius:6px;">${r.code}</code></td>
+      <td style="font-weight:700;font-size:14.5px;color:var(--text);">${escHtml(r.word)}</td>
+      <td><code style="color:#3b82f6;background:#eff6ff;padding:2px 7px;border-radius:6px;">${escHtml(r.code)}</code></td>
       <td><span class="wbar"><i style="width:${Math.min(100, (r.weight/maxW)*100).toFixed(1)}%"></i></span><span style="color:var(--muted)">${r.weight.toFixed(2)}</span></td>
-      <td style="text-align:right;"><button class="btn danger sm" data-code="${r.code}" data-word="${r.word}">遗忘</button></td>
+      <td style="text-align:right;"><button class="btn danger sm" data-code="${escHtml(r.code)}" data-word="${escHtml(r.word)}">遗忘</button></td>
     </tr>
   `).join('');
   tbody.querySelectorAll('button[data-code]').forEach(btn => {
@@ -1980,7 +1983,7 @@ async function loadDiagnostics() {
     $('#diagIssuesBox').innerHTML = '';
   } else {
     $('#diagIssuesBox').innerHTML = issues.map(it =>
-      `<div class="diag-issue ${it.level}"><strong>${it.title}：</strong>${it.detail}</div>`
+      `<div class="diag-issue ${escHtml(it.level)}"><strong>${escHtml(it.title)}：</strong>${escHtml(it.detail)}</div>`
     ).join('');
   }
 }
@@ -2122,8 +2125,8 @@ function renderR2Files(files) {
   box.style.display = 'block';
   box.innerHTML = `<div style="font-weight:700;margin-bottom:6px;color:#047857;">云端已存储 ${files.length} 个文件（实时从 Cloudflare R2 读取确认）：</div>`
     + files.map(f => `<div style="display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid #f1f5f9;">
-        <code style="color:#1d4ed8;">${f.key}</code>
-        <span style="color:var(--muted);">${f.sizeText} · ${f.lastModified.replace('T',' ').replace('.000Z',' UTC')}</span>
+        <code style="color:#1d4ed8;">${escHtml(f.key)}</code>
+        <span style="color:var(--muted);">${escHtml(f.sizeText)} · ${escHtml(f.lastModified.replace('T',' ').replace('.000Z',' UTC'))}</span>
       </div>`).join('');
 }
 

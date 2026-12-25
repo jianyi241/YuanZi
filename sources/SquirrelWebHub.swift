@@ -15,6 +15,7 @@ final class SquirrelWebHub {
 
   private var listener: NWListener?
   private let queue = DispatchQueue(label: "im.rime.squirrel.webhub", qos: .userInitiated)
+  private let r2Queue = DispatchQueue(label: "im.rime.squirrel.r2sync", qos: .utility)
   private(set) var port: UInt16 = 0
   var activeSession: RimeSessionId = 0
   private var autoSyncTimer: DispatchSourceTimer?
@@ -46,7 +47,9 @@ final class SquirrelWebHub {
       if Date().timeIntervalSince1970 - last >= interval * 0.9 {
         _ = self.performICloudSync()
         if R2Config.load().isConfigured {
-          _ = self.performR2Push()
+          self.r2Queue.async { [weak self] in
+            _ = self?.performR2Push()
+          }
         }
       }
     }
@@ -145,7 +148,7 @@ final class SquirrelWebHub {
         var contentLength = 0
         for line in headerStr.split(separator: "\r\n") {
           if line.lowercased().hasPrefix("content-length:") {
-            contentLength = Int(line.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) ?? 0
+            contentLength = max(0, Int(line.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) ?? 0)
           }
         }
         let bodyStart = headerEnd.upperBound
@@ -432,17 +435,25 @@ final class SquirrelWebHub {
     }
 
     if method == "POST" && path == "/api/r2/test" {
-      serveR2Test(conn)
+      r2Queue.async { [weak self] in
+        self?.serveR2Test(conn)
+      }
       return
     }
 
     if method == "POST" && path == "/api/r2/push" {
-      sendJSON(conn, performR2Push())
+      r2Queue.async { [weak self] in
+        guard let self else { return }
+        self.sendJSON(conn, self.performR2Push())
+      }
       return
     }
 
     if method == "POST" && path == "/api/r2/pull" {
-      sendJSON(conn, performR2Pull())
+      r2Queue.async { [weak self] in
+        guard let self else { return }
+        self.sendJSON(conn, self.performR2Pull())
+      }
       return
     }
 
@@ -798,7 +809,7 @@ final class SquirrelWebHub {
       ("用户词库与偏好", "本机词频日统计库", "近 90 天每日上屏字数与词频统计数据库（SQLite）。", userDir.appendingPathComponent("word-days.sqlite3")),
       ("基础字库与模型", "雾凇基础字库与词库", "8105 常用字表、基础词库、联想词库与扩展词典（cn_dicts）。", sharedDir.appendingPathComponent("cn_dicts")),
       ("基础字库与模型", "八股文整句语言模型", "39 MB 中文 N-gram 语言模型，决定整句流畅度与常用词排序。", sharedDir.appendingPathComponent("zh-hans-t-essay-bgw.gram")),
-      ("外观与配置", "动态皮肤资源目录", "全部 69 套角色皮肤（哥伦比娅、流萤、清宵、芙宁娜）YZA1 雪碧图资源。", sharedDir.appendingPathComponent("skins")),
+      ("外观与配置", "动态皮肤资源目录", "全部 68 套角色皮肤（哥伦比娅、流萤、清宵、芙宁娜）YZA1 雪碧图资源。", sharedDir.appendingPathComponent("skins")),
       ("外观与配置", "用户配置根目录", "squirrel.custom.yaml、default.custom.yaml 等个人配置与同步目录。", userDir),
       ("外观与配置", "Rime 编译缓存目录", "部署后生成的二进制词典索引（prism / table / reverse）。", userDir.appendingPathComponent("build"))
     ]
@@ -1222,31 +1233,8 @@ final class SquirrelWebHub {
   }
 
   private func serveBackupExport(_ conn: NWConnection) {
-    let fm = FileManager.default
-    let userDir = SquirrelApp.userDir
-    let tmpDir = fm.temporaryDirectory.appendingPathComponent("yuanzi-export-\(UUID().uuidString)", isDirectory: true)
-    let zipURL = fm.temporaryDirectory.appendingPathComponent("yuanzi-backup-\(UUID().uuidString).zip")
-    defer {
-      try? fm.removeItem(at: tmpDir)
-      try? fm.removeItem(at: zipURL)
-    }
     do {
-      try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
-      for name in Self.backupWhitelist {
-        let src = userDir.appendingPathComponent(name)
-        if fm.fileExists(atPath: src.path) {
-          try fm.copyItem(at: src, to: tmpDir.appendingPathComponent(name))
-        }
-      }
-      let proc = Process()
-      proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-      proc.arguments = ["-c", "-k", "--sequesterRsrc", tmpDir.path, zipURL.path]
-      try proc.run()
-      proc.waitUntilExit()
-      guard proc.terminationStatus == 0, let data = try? Data(contentsOf: zipURL) else {
-        sendResponse(conn, status: "500 Internal Server Error", type: "text/plain", body: Data("zip failed".utf8))
-        return
-      }
+      let data = try buildPersonalBackupZipData()
       let fmt = DateFormatter()
       fmt.dateFormat = "yyyyMMdd"
       let fname = "yuanzi-backup-\(fmt.string(from: Date())).zip"
@@ -1269,45 +1257,11 @@ final class SquirrelWebHub {
       sendJSON(conn, ["ok": false, "error": "上传内容为空"])
       return
     }
-    let fm = FileManager.default
-    let userDir = SquirrelApp.userDir
-    let zipURL = fm.temporaryDirectory.appendingPathComponent("yuanzi-import-\(UUID().uuidString).zip")
-    let outDir = fm.temporaryDirectory.appendingPathComponent("yuanzi-import-out-\(UUID().uuidString)", isDirectory: true)
-    defer {
-      try? fm.removeItem(at: zipURL)
-      try? fm.removeItem(at: outDir)
-    }
     do {
-      try body.write(to: zipURL)
-      try fm.createDirectory(at: outDir, withIntermediateDirectories: true)
-      let proc = Process()
-      proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-      proc.arguments = ["-x", "-k", zipURL.path, outDir.path]
-      try proc.run()
-      proc.waitUntilExit()
-      guard proc.terminationStatus == 0 else {
-        sendJSON(conn, ["ok": false, "error": "备份包解压失败，请确认是原字导出的 .zip 文件"])
-        return
-      }
-      var restored = 0
-      for name in Self.backupWhitelist {
-        let src = outDir.appendingPathComponent(name)
-        guard fm.fileExists(atPath: src.path) else { continue }
-        let dst = userDir.appendingPathComponent(name)
-        if fm.fileExists(atPath: dst.path) {
-          try fm.removeItem(at: dst)
-        }
-        try fm.copyItem(at: src, to: dst)
-        restored += 1
-      }
+      let restored = try restoreFromZipData(body)
       guard restored > 0 else {
         sendJSON(conn, ["ok": false, "error": "压缩包内未发现有效的原字词库或配置文件"])
         return
-      }
-      DispatchQueue.main.async {
-        #if !SQUIRREL_SANDBOX
-        NSApp.squirrelAppDelegate.deploy()
-        #endif
       }
       sendJSON(conn, ["ok": true, "restored": restored])
     } catch {
@@ -1449,7 +1403,7 @@ final class SquirrelWebHub {
     return try Data(contentsOf: zipURL)
   }
 
-  private func restoreFromZipData(_ zipData: Data) throws -> Int {
+  private func restoreFromZipData(_ zipData: Data, deployAfter: Bool = true) throws -> Int {
     let fm = FileManager.default
     let userDir = SquirrelApp.userDir
     let zipURL = fm.temporaryDirectory.appendingPathComponent("yuanzi-r2imp-\(UUID().uuidString).zip")
@@ -1479,7 +1433,7 @@ final class SquirrelWebHub {
       try fm.copyItem(at: src, to: dst)
       restored += 1
     }
-    if restored > 0 {
+    if restored > 0 && deployAfter {
       DispatchQueue.main.async {
         #if !SQUIRREL_SANDBOX
         NSApp.squirrelAppDelegate.deploy()
@@ -1660,11 +1614,30 @@ final class SquirrelWebHub {
     do {
       let client = SquirrelR2Client(config: cfg)
       let zipData = try client.getObject(key: "yuanzi/backup-mac.zip")
-      let restored = try restoreFromZipData(zipData)
+      let restored = try restoreFromZipData(zipData, deployAfter: false)
+
+      // Also merge the shared multi-device custom_phrase.txt so phrases added on Windows/other devices are preserved
+      let phraseURL = SquirrelApp.userDir.appendingPathComponent("custom_phrase.txt")
+      if let remoteShared = try? client.getObject(key: "yuanzi/custom_phrase.txt"),
+         let remoteStr = String(data: remoteShared, encoding: .utf8),
+         !remoteStr.isEmpty {
+        let localStr = (try? String(contentsOf: phraseURL, encoding: .utf8)) ?? ""
+        let merged = mergeCustomPhraseTexts([localStr, remoteStr])
+        try? merged.write(to: phraseURL, atomically: true, encoding: .utf8)
+      }
+
+      if restored > 0 {
+        DispatchQueue.main.async {
+          #if !SQUIRREL_SANDBOX
+          NSApp.squirrelAppDelegate.deploy()
+          #endif
+        }
+      }
+
       let now = Date()
       let fmt = DateFormatter()
       fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
-      let status = "已从 R2 拉取并恢复 \(restored) 项数据"
+      let status = "已从 R2 拉取并恢复 \(restored) 项数据（含多端短语合并）"
       UserDefaults.standard.set(now.timeIntervalSince1970, forKey: R2Config.lastSyncTimeKey)
       UserDefaults.standard.set(status, forKey: R2Config.lastSyncStatusKey)
       UserDefaults.standard.synchronize()

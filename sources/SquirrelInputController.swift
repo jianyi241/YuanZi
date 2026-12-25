@@ -62,6 +62,7 @@ final class SquirrelInputController: IMKInputController {
   private var chordTimer: Timer?
   private var chordDuration: TimeInterval = 0
   private var currentApp: String = ""
+  private var notificationObservers: [NSObjectProtocol] = []
 
   // swiftlint:disable:next cyclomatic_complexity
   override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
@@ -349,21 +350,21 @@ final class SquirrelInputController: IMKInputController {
     super.init(server: server, delegate: delegate, client: client)
     createSession()
 
-    NotificationCenter.default.addObserver(
+    notificationObservers.append(NotificationCenter.default.addObserver(
       forName: .init("SquirrelSetASCIIModeNotification"),
       object: nil,
       queue: nil
     ) { [weak self] notification in
       self?.handleASCIIModeToggle(notification)
-    }
+    })
 
-    NotificationCenter.default.addObserver(
+    notificationObservers.append(NotificationCenter.default.addObserver(
       forName: .init("SquirrelReportASCIIModeNotification"),
       object: nil,
       queue: nil
     ) { [weak self] notification in
       self?.reportASCIIMode(notification)
-    }
+    })
   }
 
   private func resetPredictionContext() {
@@ -522,6 +523,10 @@ final class SquirrelInputController: IMKInputController {
   }
 
   deinit {
+    for obs in notificationObservers {
+      NotificationCenter.default.removeObserver(obs)
+    }
+    notificationObservers.removeAll()
     destroySession()
   }
 }

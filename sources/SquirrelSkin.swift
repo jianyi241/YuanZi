@@ -1141,9 +1141,12 @@ final class SquirrelSkinManager {
   private let preloadQueue = DispatchQueue(label: "im.rime.squirrel.moodPreload", qos: .utility)
 
   var selectedSkinID: String? {
-    get { UserDefaults.standard.string(forKey: selectedSkinKey) }
+    get {
+      let id = UserDefaults.standard.string(forKey: selectedSkinKey)
+      return (id == "firefly_00") ? nil : id
+    }
     set {
-      if let newValue, !newValue.isEmpty {
+      if let newValue, !newValue.isEmpty, newValue != "firefly_00" {
         UserDefaults.standard.set(newValue, forKey: selectedSkinKey)
       } else {
         UserDefaults.standard.removeObject(forKey: selectedSkinKey)
