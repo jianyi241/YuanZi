@@ -1,0 +1,23 @@
+# 原字 Windows 小狼毫外观与软件适配配置
+patch:
+  style/color_scheme: yuanzi_light
+  style/horizontal: true
+  style/inline_preedit: true
+  style/font_face: 'Microsoft YaHei UI'
+  style/font_point: 13
+  style/layout/corner_radius: 10
+  style/layout/round_corner: 8
+  style/layout/border_width: 2
+  app_options/code.exe/ascii_mode: false
+  app_options/WindowsTerminal.exe/ascii_mode: false
+  app_options/powershell.exe/ascii_mode: false
+  preset_color_schemes/yuanzi_light:
+    name: 原字清新
+    back_color: 0xFCF9FA
+    border_color: 0x694565
+    text_color: 0x403449
+    hilited_text_color: 0x593796
+    hilited_candidate_text_color: 0xFFFFFF
+    hilited_candidate_back_color: 0x694565
+    candidate_text_color: 0x403449
+    comment_text_color: 0x8A7A8E
