@@ -21,6 +21,7 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
   var enableNotifications = false
   var showStatusIcon: Bool = false
   var statusItem: NSStatusItem?
+  private let inputSourceMonitor = InputSourceMonitor()
   let updateController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
   var supportsGentleScheduledUpdateReminders: Bool {
     true
@@ -60,6 +61,7 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
     refreshStatusItem()
     SquirrelWebHub.shared.startAutoSyncScheduler()
     addObservers()
+    inputSourceMonitor.start()
   }
 
   func applicationWillTerminate(_ notification: Notification) {

@@ -864,9 +864,12 @@
 
     <div id="diagIssuesBox" style="max-height:200px;overflow-y:auto;margin-bottom:14px;"></div>
 
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
       <button class="btn sm" id="btnOpenLogDir">打开原始日志目录</button>
-      <button class="btn primary sm" id="btnRecheckDiag">重新检测</button>
+      <div style="display:flex;gap:8px;">
+        <button class="btn sm" id="btnRepairInputSource">一键修复输入法连接</button>
+        <button class="btn primary sm" id="btnRecheckDiag">重新检测</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1998,6 +2001,13 @@ $('#btnRecheckDiag').addEventListener('click', loadDiagnostics);
 $('#btnOpenLogDir').addEventListener('click', async () => {
   await fetch('/api/action/logs', { method: 'POST' });
   toast('已在 Finder 打开原始日志目录');
+});
+$('#btnRepairInputSource').addEventListener('click', async () => {
+  toast('正在修复 macOS 输入法注册与激活状态…');
+  const res = await fetch('/api/action/repair-input-source', { method: 'POST' });
+  const d = await res.json();
+  toast(d.ok ? `修复完成（当前状态：${d.sourceHealth || 'ready'}）` : '修复失败');
+  loadDiagnostics();
 });
 
 // Visual Preferences

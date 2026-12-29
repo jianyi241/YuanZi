@@ -25,9 +25,6 @@ final class SquirrelInstaller {
   }
 
   private func loadInputSources(includeAllInstalled: Bool = true) -> [String: TISInputSource] {
-    if includeAllInstalled {
-      TISRegisterInputSource(SquirrelApp.appDir as CFURL)
-    }
     var map = [String: TISInputSource]()
     guard let listRef = TISCreateInputSourceList(nil, includeAllInstalled)?.takeRetainedValue(),
           let sourceList = listRef as? [TISInputSource] else {
@@ -81,11 +78,38 @@ final class SquirrelInstaller {
     return Array(enabled)
   }
 
+  enum SourceHealth: String {
+    case notConfigured, unavailable, missing, inactive, ready
+
+    static func assess(parent: Bool, expected: Set<InputMode>, installed: Set<String>,
+                       selectable: Set<String>) -> Self {
+      guard parent, !expected.isEmpty else { return .notConfigured }
+      // A failed enumeration is not evidence that the IME disappeared.
+      guard !installed.isEmpty, !selectable.isEmpty else { return .unavailable }
+      let ids = Set(InputMode.allCases.map { $0.rawValue }).union([SquirrelInstaller.bundleID])
+      if installed.isDisjoint(with: ids) && selectable.isDisjoint(with: ids) { return .missing }
+      return expected.allSatisfy { selectable.contains($0.rawValue) } ? .ready : .inactive
+    }
+  }
+
+  // Never register, enable or select while taking a diagnostic snapshot.
+  func sourceHealth() -> SourceHealth {
+    let stored = persistedState()
+    let installed = loadInputSources()
+    let live = loadInputSources(includeAllInstalled: false)
+    let selectable = live.filter {
+      getBool(for: $0.value, key: kTISPropertyInputSourceIsEnabled) == true &&
+      getBool(for: $0.value, key: kTISPropertyInputSourceIsSelectCapable) == true
+    }
+    return SourceHealth.assess(parent: stored.hasParent, expected: stored.modes,
+                               installed: Set(installed.keys), selectable: Set(selectable.keys))
+  }
+
   func register() {
     // Always re-register: on upgrade this makes TIS rebuild IntlDataCache and re-read Info.plist
     // (menu icon, localized names), avoiding stale caches until logout.
-    TISRegisterInputSource(SquirrelApp.appDir as CFURL)
-    print("Registered input source from \(SquirrelApp.appDir)")
+    let status = TISRegisterInputSource(SquirrelApp.appDir as CFURL)
+    print("TISRegisterInputSource status=\(status)")
   }
 
   func enable(modes: [InputMode] = []) {
@@ -201,5 +225,100 @@ final class SquirrelInstaller {
     let enabledRef = TISGetInputSourceProperty(inputSource, key)
     guard let enabled = unsafeBitCast(enabledRef, to: CFBoolean?.self) else { return nil }
     return CFBooleanGetValue(enabled)
+  }
+}
+
+// Main-thread, event-driven. No polling, no per-keystroke work and no automatic
+// enable/disable cycle when the user intentionally removes Squirrel in Settings.
+final class InputSourceMonitor: NSObject {
+  typealias Health = SquirrelInstaller.SourceHealth
+  private var pending: DispatchWorkItem?
+  private var last: Health?
+  private var lastRepairTime: TimeInterval = 0
+  private static let repairCooldown: TimeInterval = 30
+
+  static func shouldRecover(_ state: Health, previous: Health?, autoHealEnabled: Bool, cooldownElapsed: Bool) -> Bool {
+    autoHealEnabled && cooldownElapsed && (state == .missing || state == .inactive) && previous == state
+  }
+
+  /// Manual or automatic repair: re-register bundle with TIS and re-enable persisted modes.
+  /// Never re-adds Squirrel if the user intentionally removed it from System Settings.
+  @discardableResult
+  static func repairIfPersisted(force: Bool = false) -> Health {
+    let installer = SquirrelInstaller()
+    let before = installer.sourceHealth()
+    if !force && before == .notConfigured {
+      return before
+    }
+    installer.register()
+    if before != .notConfigured || force {
+      installer.enable()
+    }
+    let after = installer.sourceHealth()
+    NSLog("Yuanzi input source repair: %@ -> %@", before.rawValue, after.rawValue)
+    return after
+  }
+
+  func start() {
+    #if !SQUIRREL_SANDBOX
+    guard Bundle.main.bundleIdentifier == SquirrelInstaller.bundleID,
+          Bundle.main.bundleURL.path == SquirrelApp.appDir.path else { return }
+    for key in [kTISNotifyEnabledKeyboardInputSourcesChanged as String,
+                kTISNotifySelectedKeyboardInputSourceChanged as String] {
+      DistributedNotificationCenter.default().addObserver(self, selector: #selector(changed(_:)),
+        name: .init(key), object: nil, suspensionBehavior: .deliverImmediately)
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wokeUp(_:)),
+      name: NSWorkspace.didWakeNotification, object: nil)
+    schedule()
+    #endif
+  }
+
+  @objc private func wokeUp(_ notification: Notification) {
+    DispatchQueue.main.async { [weak self] in
+      // Reset cooldown on system wake so macOS TIS/hiservices drops after sleep heal promptly.
+      self?.lastRepairTime = 0
+      self?.schedule()
+    }
+  }
+
+  @objc private func changed(_ notification: Notification) {
+    DispatchQueue.main.async { [weak self] in self?.schedule() }
+  }
+
+  private func schedule(confirming: Health? = nil) {
+    pending?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      let state = SquirrelInstaller().sourceHealth()
+      if (state == .missing || state == .inactive) && confirming != state {
+        self.schedule(confirming: state)
+        return
+      }
+      if self.last != state {
+        NSLog("Yuanzi input source status: %@", state.rawValue)
+        self.last = state
+      }
+      if state == .ready {
+        return
+      }
+      // Auto-heal is ON by default (opt-out via YuanziDisableAutoHealInputSource).
+      let autoHeal = !UserDefaults.standard.bool(forKey: "YuanziDisableAutoHealInputSource")
+      let now = Date().timeIntervalSince1970
+      if Self.shouldRecover(state, previous: confirming, autoHealEnabled: autoHeal,
+                            cooldownElapsed: (now - self.lastRepairTime) >= Self.repairCooldown) {
+        self.lastRepairTime = now
+        _ = Self.repairIfPersisted(force: false)
+        self.schedule()
+      }
+    }
+    pending = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + (confirming == nil ? 1.5 : 3.0), execute: work)
+  }
+
+  deinit {
+    pending?.cancel()
+    DistributedNotificationCenter.default().removeObserver(self)
+    NSWorkspace.shared.notificationCenter.removeObserver(self)
   }
 }

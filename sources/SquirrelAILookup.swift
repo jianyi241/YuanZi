@@ -697,31 +697,32 @@ private final class AISettingsPanel: NSPanel {
 // MARK: - Auto-Save AI Characters/Words into Rime User Custom Phrase Dictionary
 
 enum SquirrelCustomPhraseStore {
-  /// Convert tone-marked pinyin (e.g. "tāo tiè", "lüè", "dá") into clean Rime input code ("tao tie", "lve", "da").
+  /// Convert tone-marked pinyin (e.g. "xī tè lā lì", "jié jué", "lüè", "dá") into
+  /// Rime `custom_phrase` (stabledb) continuous input code without spaces ("xitelali", "jiejue", "lve", "da").
   static func normalizePinyin(_ raw: String) -> String {
     var s = raw.lowercased()
-    // Preserve ü -> v before stripping diacritics
+    // After j/q/x/y, ü is typed as "u" in standard Pinyin; only after l/n (or standalone) is it typed as "v".
+    for (prefix, uUmlaut) in [("j", "ǖ"), ("j", "ǘ"), ("j", "ǚ"), ("j", "ǜ"), ("j", "ü"),
+                              ("q", "ǖ"), ("q", "ǘ"), ("q", "ǚ"), ("q", "ǜ"), ("q", "ü"),
+                              ("x", "ǖ"), ("x", "ǘ"), ("x", "ǚ"), ("x", "ǜ"), ("x", "ü"),
+                              ("y", "ǖ"), ("y", "ǘ"), ("y", "ǚ"), ("y", "ǜ"), ("y", "ü")] {
+      s = s.replacingOccurrences(of: prefix + uUmlaut, with: prefix + "u")
+    }
     for uUmlaut in ["ǖ", "ǘ", "ǚ", "ǜ", "ü"] {
       s = s.replacingOccurrences(of: uUmlaut, with: "v")
     }
     let ms = NSMutableString(string: s)
     CFStringTransform(ms, nil, kCFStringTransformStripDiacritics, false)
     let stripped = (ms as String).lowercased()
-    var tokens: [String] = []
-    var current = ""
-    for ch in stripped {
-      if ch >= "a" && ch <= "z" {
-        current.append(ch)
-      } else if !current.isEmpty {
-        tokens.append(current)
-        current = ""
-      }
+    var result = ""
+    for ch in stripped where ch >= "a" && ch <= "z" {
+      result.append(ch)
     }
-    if !current.isEmpty { tokens.append(current) }
-    return tokens.joined(separator: " ")
+    return result
   }
 
-  /// Write only to this host’s phrase store. Never reload an active input session.
+  /// Save to custom_phrase.txt (continuous code without spaces) and trigger an async Rime redeploy
+  /// so `table_translator@custom_phrase` (stabledb) reloads the new entry immediately.
   @discardableResult
   static func saveIfNeeded(char rawChar: String, pinyin rawPinyin: String) -> Bool {
     let text = rawChar.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -750,6 +751,11 @@ enum SquirrelCustomPhraseStore {
     do {
       try FileManager.default.createDirectory(at: SquirrelApp.userDir, withIntermediateDirectories: true)
       try existing.write(to: fileURL, atomically: true, encoding: .utf8)
+      #if !SQUIRREL_SANDBOX
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+        NSApp.squirrelAppDelegate.deploy()
+      }
+      #endif
       return true
     } catch {
       print("Failed to save AI word to custom_phrase.txt: \(error)")

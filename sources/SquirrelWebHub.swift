@@ -374,6 +374,14 @@ final class SquirrelWebHub {
       return
     }
 
+    if method == "POST" && path == "/api/action/repair-input-source" {
+      DispatchQueue.main.async {
+        let health = InputSourceMonitor.repairIfPersisted(force: true)
+        self.sendJSON(conn, ["ok": true, "sourceHealth": health.rawValue])
+      }
+      return
+    }
+
     if method == "GET" && path == "/api/diagnostics" {
       serveDiagnostics(conn)
       return
@@ -1318,14 +1326,22 @@ final class SquirrelWebHub {
     let memMB = currentMemoryMB()
     let activeSkin = SquirrelSkinManager.shared.selectedSkinID ?? "columbina_01"
     let logExists = fm.fileExists(atPath: logDir.path)
+    var sourceHealth = "ready"
+    DispatchQueue.main.sync {
+      sourceHealth = SquirrelInstaller().sourceHealth().rawValue
+    }
+    if sourceHealth == "missing" || sourceHealth == "inactive" {
+      if status == "ok" { status = "warn" }
+      issues.insert(["level": "warn", "title": "系统输入法注册状态异常（\(sourceHealth)）", "detail": "检测到 macOS 输入法服务可能失活，点击下方「一键修复输入法连接」即可恢复。"], at: 0)
+    }
 
     let summary: String
     if status == "error" {
       summary = "检测到 \(issues.filter { $0["level"] == "error" }.count) 条异常错误，建议查看下方详情或点击重新部署。"
     } else if status == "warn" {
-      summary = "运行基本正常，今日有 \(issues.count) 条警告提示。"
+      summary = "运行基本正常，有 \(issues.count) 条警告提示。"
     } else {
-      summary = "输入法引擎、词库与皮肤均运行正常，今日无任何报错或异常。"
+      summary = "输入法引擎、系统注册、词库与皮肤均运行正常，今日无任何报错或异常。"
     }
 
     sendJSON(conn, [
@@ -1333,6 +1349,7 @@ final class SquirrelWebHub {
       "summary": summary,
       "memoryMB": memMB,
       "activeSkin": activeSkin,
+      "sourceHealth": sourceHealth,
       "logDir": logDir.path,
       "logExists": logExists,
       "issues": issues

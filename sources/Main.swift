@@ -49,6 +49,9 @@ struct SquirrelApp {
           // deliverImmediately is required for these notifications to reach Squirrel while it stays in the background
           DistributedNotificationCenter.default().postNotificationName(.init("SquirrelReloadNotification"), object: nil, userInfo: nil, deliverImmediately: true)
           return true
+        case "--check-input-source":
+          print("Input source: \(installer.sourceHealth().rawValue)")
+          return true
         case "--register-input-source", "--install":
           installer.register()
           return true
@@ -190,6 +193,7 @@ Perform actions:
   --nascii                   turn off ASCII mode
   --getascii                 get current ASCII mode status
 Install Squirrel:
+  --check-input-source       compare saved and live input sources (read only)
   --install, --register-input-source    register input source
   --enable-input-source [source id...]  input source list optional
   --disable-input-source [source id...] input source list optional
