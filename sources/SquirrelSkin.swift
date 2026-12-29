@@ -154,10 +154,21 @@ struct SkinDisplaySpec: Decodable {
   let commentColor: String?
 }
 
+struct SkinLiveActorSpec: Decodable {
+  let html: String
+  let poster: String
+  let side: String // "left" or "right"
+  let size: CGFloat
+  let expandedSize: CGFloat?
+  let offsetX: CGFloat?
+  let offsetY: CGFloat?
+}
+
 struct SkinManifest: Decodable {
   let name: String
   let version: String?
   let author: String?
+  let liveActor: SkinLiveActorSpec?
   let display: SkinDisplaySpec?
   let horizontal: SkinSchemeSpec?
   let vertical: SkinSchemeSpec?
@@ -488,12 +499,45 @@ final class SquirrelSkin {
   }
 
   private func accentBorderColor() -> NSColor {
+    if skinFolderID == "citlali_01" {
+      return NSColor(srgbRed: 0.29, green: 0.26, blue: 0.51, alpha: 1) // Obsidian violet (#4B4382)
+    }
+    if skinFolderID == "citlali_02" {
+      return NSColor(srgbRed: 0.48, green: 0.35, blue: 0.65, alpha: 1) // Dreamy lavender (#7B5AA6)
+    }
     switch skinFolderID.split(separator: "_").first {
     case "firefly": return NSColor(srgbRed: 0.22, green: 0.43, blue: 0.37, alpha: 1)
     case "qingxiao": return NSColor(srgbRed: 0.13, green: 0.27, blue: 0.44, alpha: 1)
     case "furina": return NSColor(srgbRed: 0.20, green: 0.26, blue: 0.51, alpha: 1)
     default: return NSColor(srgbRed: 101/255, green: 69/255, blue: 105/255, alpha: 1)
     }
+  }
+
+  private func innerRingColor() -> NSColor {
+    if skinFolderID == "citlali_01" {
+      return NSColor(srgbRed: 0.51, green: 0.87, blue: 1.0, alpha: 0.48) // Icy cyan obsidian glow (#83DEFF)
+    }
+    if skinFolderID == "citlali_02" {
+      return NSColor(srgbRed: 0.79, green: 0.69, blue: 0.91, alpha: 0.42) // Soft pajama lace tint
+    }
+    return accentBorderColor().withAlphaComponent(0.22)
+  }
+
+  /// Frame in non-flipped AppKit coordinates (origin at bottom-left of contentView) for live WKWebView actor.
+  func liveActorFrame(in contentSize: NSSize, expanded: Bool) -> NSRect? {
+    guard let actor = manifest.liveActor else { return nil }
+    let sideLen = expanded ? (actor.expandedSize ?? actor.size) : actor.size
+    let ox = actor.offsetX ?? 0
+    let oy = actor.offsetY ?? 0
+    let x: CGFloat = (actor.side == "left") ? ox : (contentSize.width - sideLen - ox)
+    let y: CGFloat = oy
+    return NSRect(x: x, y: y, width: sideLen, height: sideLen)
+  }
+
+  var liveActorHTMLURL: URL? {
+    guard let html = manifest.liveActor?.html else { return nil }
+    let url = directoryURL.appendingPathComponent(html)
+    return FileManager.default.fileExists(atPath: url.path) ? url : nil
   }
 
   private func configureVectorBubble(
@@ -529,11 +573,21 @@ final class SquirrelSkin {
     innerLayer.frame = bounds
     innerLayer.path = innerPath
     innerLayer.fillColor = nil
-    innerLayer.strokeColor = border.withAlphaComponent(0.22).cgColor
+    innerLayer.strokeColor = innerRingColor().cgColor
     innerLayer.lineWidth = 2.2
   }
 
   private func effectiveBubbleInsets(for spec: SkinSchemeSpec, linear: Bool, hasPreedit: Bool) -> SkinEdgeInsets {
+    if manifest.liveActor != nil {
+      // Sleek capsule leaving generous top headroom for Citlali's halo/hair to protrude above the border.
+      if linear && !hasPreedit {
+        return SkinEdgeInsets(top: 66.0, bottom: 8.0, left: 10.0, right: 10.0)
+      } else if linear {
+        return SkinEdgeInsets(top: 48.0, bottom: 8.0, left: 10.0, right: 10.0)
+      } else {
+        return SkinEdgeInsets(top: 22.0, bottom: 10.0, left: 10.0, right: 10.0)
+      }
+    }
     let base = bubbleInsets(for: spec, linear: linear)
     if linear && !hasPreedit {
       // Unify all 4 character series to a sleek ~50pt single-row capsule matching Columbina & Qingxiao.
@@ -550,6 +604,13 @@ final class SquirrelSkin {
   }
 
   func effectiveTextInsets(for spec: SkinSchemeSpec, hasPreedit: Bool, isLinear: Bool) -> SkinEdgeInsets {
+    if manifest.liveActor != nil {
+      let base = spec.textInsets(hasPreedit: hasPreedit, isLinear: isLinear)
+      if isLinear && !hasPreedit {
+        return SkinEdgeInsets(top: 84.0, bottom: 20.0, left: base.left, right: base.right)
+      }
+      return base
+    }
     let base = spec.textInsets(hasPreedit: hasPreedit, isLinear: isLinear)
     if isLinear && !hasPreedit {
       switch skinFolderID.split(separator: "_").first {
@@ -783,6 +844,26 @@ final class SquirrelSkin {
 
     var overlaysOut: [[String: Any]] = []
     var actorFrame: NSRect?
+    if let live = manifest.liveActor {
+      let sz = Double(live.size)
+      let ox = Double(live.offsetX ?? 0)
+      let oy = Double(live.offsetY ?? 0)
+      let x = (live.side == "left") ? ox : (Double(panelW) - sz - ox)
+      let y = Double(panelH) - sz - oy
+      overlaysOut.append([
+        "image": live.poster,
+        "x": x,
+        "y": y,
+        "w": sz,
+        "h": sz,
+        "isAtlas": false,
+        "frameW": Int(sz * 2),
+        "frameH": Int(sz * 2),
+        "cols": 1,
+        "count": 1,
+        "delayMs": 42
+      ])
+    }
     for overlay in spec.overlays {
       let f = effectiveOverlayFrame(overlay, in: size, linear: true, hasPreedit: false)
       if overlay.image.contains("actor") {
@@ -1186,6 +1267,8 @@ final class SquirrelSkinManager {
     let skins = availableSkins(userDir: userDir, sharedSupportURL: sharedSupportURL)
     guard !skins.isEmpty else { return }
     let currentID = selectedSkinID ?? skins.first?.id ?? ""
+    // Live skeletal skins already have full real-time typing/hug reactions; don't auto-swap outfits.
+    if currentID.hasPrefix("citlali_") { return }
     guard let underscoreIdx = currentID.firstIndex(of: "_") else { return }
     let seriesPrefix = String(currentID[...underscoreIdx])
     let pool = skins.filter { $0.id.hasPrefix(seriesPrefix) && $0.id != currentID }

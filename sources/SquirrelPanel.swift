@@ -11,6 +11,7 @@ import QuartzCore
 final class SquirrelPanel: NSPanel {
   private let view: SquirrelView
   private let back: NSView
+  private let liveActorHost = SquirrelLiveActorHost(frame: .zero)
   let gridView: SquirrelExpandedGridView = SquirrelExpandedGridView(frame: .zero)
   var inputController: SquirrelInputController?
   private let lookupInput = LookupInput()
@@ -84,6 +85,7 @@ final class SquirrelPanel: NSPanel {
     }
     gridView.onLeaveAI = { [weak self] in self?.lookupInput.finish() }
     contentView.addSubview(gridView)
+    contentView.addSubview(liveActorHost)
     self.contentView = contentView
   }
 
@@ -251,6 +253,7 @@ final class SquirrelPanel: NSPanel {
     view.textView.isHidden = false
     view.isExpandedGrid = false
     view.pauseSkinAnimations()
+    liveActorHost.setActorVisible(false)
     orderOut(nil)
     maxHeight = 0
   }
@@ -301,11 +304,26 @@ final class SquirrelPanel: NSPanel {
     view.lightTheme.refreshSkin()
     view.darkTheme.refreshSkin()
     view.stopSkinAnimations()
+    syncLiveActorIfNeeded(showNow: isPanelVisible)
     view.needsDisplay = true
+  }
+
+  private func syncLiveActorIfNeeded(showNow: Bool) {
+    if let skin = view.currentTheme.skin, !vertical, let htmlURL = skin.liveActorHTMLURL {
+      liveActorHost.load(htmlURL: htmlURL)
+      if let contentSize = contentView?.bounds.size,
+         let actorFrame = skin.liveActorFrame(in: contentSize, expanded: isExpanded) {
+        liveActorHost.frame = actorFrame
+      }
+      liveActorHost.setActorVisible(showNow)
+    } else {
+      liveActorHost.teardown()
+    }
   }
 
   func triggerCharacterReaction(_ reaction: CharacterReaction) {
     view.triggerCharacterReaction(reaction)
+    liveActorHost.triggerReaction(reaction)
   }
 
   // swiftlint:disable:next cyclomatic_complexity function_parameter_count
@@ -453,6 +471,7 @@ final class SquirrelPanel: NSPanel {
     view.canExpandGrid = (!vertical && linear && (candidates.count > 1 || !lastPage))
 
     view.drawView(candidateRanges: candidateRanges, hilightedIndex: index, preeditRange: preeditRange, highlightedPreeditRange: highlightedPreeditRange, canPageUp: page > 0, canPageDown: !lastPage)
+    liveActorHost.notifyCandidateMove(column: index, row: 0)
     show()
   }
 
@@ -755,6 +774,7 @@ private extension SquirrelPanel {
     invalidateShadow()
     isPanelVisible = true
     wasExpandedOnLastShow = isExpanded
+    syncLiveActorIfNeeded(showNow: true)
 
     let placedAboveCursor = (panelRect.minY >= position.minY - 2)
     if !wasVisible {

@@ -609,6 +609,7 @@ final class SquirrelWebHub {
 
   private func seriesTitle(_ prefix: String) -> String {
     switch prefix {
+    case "citlali": return "茜特菈莉"
     case "columbina": return "哥伦比娅"
     case "firefly": return "流萤"
     case "qingxiao": return "清宵"
@@ -619,6 +620,7 @@ final class SquirrelWebHub {
 
   private func seriesAccent(_ prefix: String) -> String {
     switch prefix {
+    case "citlali": return "#5B4A8E"
     case "firefly": return "#386E5E"
     case "qingxiao": return "#214570"
     case "furina": return "#334282"
@@ -703,8 +705,17 @@ final class SquirrelWebHub {
       userDir: SquirrelApp.userDir,
       sharedSupportURL: Bundle.main.sharedSupportURL
     )
-    guard let skin = skins.first(where: { $0.id == id }),
-          let yza = actorYzaURL(in: skin.directoryURL),
+    guard let skin = skins.first(where: { $0.id == id }) else {
+      sendResponse(conn, status: "404 Not Found", type: "text/plain", body: Data())
+      return
+    }
+    if let loaded = SquirrelSkin(directoryURL: skin.directoryURL),
+       let posterFile = loaded.manifest.liveActor?.poster,
+       let pngData = try? Data(contentsOf: skin.directoryURL.appendingPathComponent(posterFile)) {
+      sendResponse(conn, status: "200 OK", type: "image/png", body: pngData, cacheControl: "public, max-age=3600")
+      return
+    }
+    guard let yza = actorYzaURL(in: skin.directoryURL),
           let bytes = try? Data(contentsOf: yza, options: .mappedIfSafe),
           bytes.count >= 28 else {
       sendResponse(conn, status: "404 Not Found", type: "text/plain", body: Data())
@@ -817,7 +828,7 @@ final class SquirrelWebHub {
       ("用户词库与偏好", "本机词频日统计库", "近 90 天每日上屏字数与词频统计数据库（SQLite）。", userDir.appendingPathComponent("word-days.sqlite3")),
       ("基础字库与模型", "雾凇基础字库与词库", "8105 常用字表、基础词库、联想词库与扩展词典（cn_dicts）。", sharedDir.appendingPathComponent("cn_dicts")),
       ("基础字库与模型", "八股文整句语言模型", "39 MB 中文 N-gram 语言模型，决定整句流畅度与常用词排序。", sharedDir.appendingPathComponent("zh-hans-t-essay-bgw.gram")),
-      ("外观与配置", "动态皮肤资源目录", "全部 68 套角色皮肤（哥伦比娅、流萤、清宵、芙宁娜）YZA1 雪碧图资源。", sharedDir.appendingPathComponent("skins")),
+      ("外观与配置", "动态皮肤资源目录", "全部 70 套角色皮肤（含 2 套茜特菈莉实时骨骼互动版 + 68 套 YZA1 雪碧图）。", sharedDir.appendingPathComponent("skins")),
       ("外观与配置", "用户配置根目录", "squirrel.custom.yaml、default.custom.yaml 等个人配置与同步目录。", userDir),
       ("外观与配置", "Rime 编译缓存目录", "部署后生成的二进制词典索引（prism / table / reverse）。", userDir.appendingPathComponent("build"))
     ]
