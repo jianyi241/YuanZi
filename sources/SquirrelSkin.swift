@@ -577,15 +577,259 @@ final class SquirrelSkin {
     innerLayer.lineWidth = 2.2
   }
 
+  private func citlaliChamferPath(rect: NSRect, leftRadius: CGFloat, chamfer: CGFloat) -> CGPath {
+    let r = min(leftRadius, rect.height * 0.48, rect.width * 0.25)
+    let c = min(chamfer, rect.height * 0.42, rect.width * 0.25)
+    let p = CGMutablePath()
+    p.move(to: CGPoint(x: rect.minX + r, y: rect.minY))
+    p.addLine(to: CGPoint(x: rect.maxX - c, y: rect.minY))
+    p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + c))
+    p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - c))
+    p.addLine(to: CGPoint(x: rect.maxX - c, y: rect.maxY))
+    p.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+    p.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.maxY), tangent2End: CGPoint(x: rect.minX, y: rect.maxY - r), radius: r)
+    p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+    p.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.minX + r, y: rect.minY), radius: r)
+    p.closeSubpath()
+    return p
+  }
+
+  /// Build / update 1:1 custom borders & ornaments for Citlali Day (obsidian chamfer + iridescent ring + zigzag + trim/seal)
+  /// and Citlali Night (lavender dashed stitch + scalloped lace wave + floating shark pet).
+  private func configureCitlaliDecor(in decorRoot: CALayer, bounds: NSRect, insets: SkinEdgeInsets) {
+    decorRoot.frame = bounds
+    decorRoot.sublayers = nil
+
+    let bubbleRect = NSRect(
+      x: insets.left + 1.0,
+      y: insets.top + 1.0,
+      width: max(48, bounds.width - insets.left - insets.right - 2.0),
+      height: max(30, bounds.height - insets.top - insets.bottom - 2.0)
+    )
+
+    if skinFolderID == "citlali_01" {
+      // --- Citlali Day (普通版): Obsidian chamfered triple-gradient frame + zigzag + trim & seal ---
+      let leftR = min(26.0, bubbleRect.height * 0.44)
+      let chamfer = min(18.0, bubbleRect.height * 0.34)
+      let outerPath = citlaliChamferPath(rect: bubbleRect, leftRadius: leftR, chamfer: chamfer)
+
+      let shadowLayer = CAShapeLayer()
+      shadowLayer.frame = bounds
+      shadowLayer.path = outerPath
+      shadowLayer.fillColor = NSColor(srgbRed: 0.22, green: 0.20, blue: 0.37, alpha: 1.0).cgColor
+      shadowLayer.shadowColor = NSColor(srgbRed: 0.18, green: 0.15, blue: 0.34, alpha: 1.0).cgColor
+      shadowLayer.shadowOpacity = 0.20
+      shadowLayer.shadowRadius = 5.0
+      shadowLayer.shadowOffset = CGSize(width: 0, height: 2.0)
+      shadowLayer.shadowPath = outerPath
+      decorRoot.addSublayer(shadowLayer)
+
+      // 1. Outer obsidian gradient border (3pt)
+      let outerGrad = CAGradientLayer()
+      outerGrad.frame = bounds
+      outerGrad.colors = [
+        NSColor(srgbRed: 0x39/255.0, green: 0x34/255.0, blue: 0x5E/255.0, alpha: 1).cgColor,
+        NSColor(srgbRed: 0x75/255.0, green: 0x6A/255.0, blue: 0xBE/255.0, alpha: 1).cgColor,
+        NSColor(srgbRed: 0x39/255.0, green: 0x31/255.0, blue: 0x69/255.0, alpha: 1).cgColor
+      ]
+      outerGrad.startPoint = CGPoint(x: 0.0, y: 0.0)
+      outerGrad.endPoint = CGPoint(x: 1.0, y: 0.85)
+      let outerMask = CAShapeLayer()
+      outerMask.frame = bounds
+      outerMask.path = outerPath
+      outerGrad.mask = outerMask
+      decorRoot.addSublayer(outerGrad)
+
+      // 2. Middle iridescent cyan-violet-gold ring (inset 3pt)
+      let midRect = bubbleRect.insetBy(dx: 3.0, dy: 3.0)
+      let midPath = citlaliChamferPath(rect: midRect, leftRadius: max(8, leftR - 3.0), chamfer: max(6, chamfer - 2.0))
+      let midGrad = CAGradientLayer()
+      midGrad.frame = bounds
+      midGrad.colors = [
+        NSColor(srgbRed: 0x83/255.0, green: 0xDE/255.0, blue: 0xFF/255.0, alpha: 1).cgColor,
+        NSColor(srgbRed: 0xAF/255.0, green: 0xA0/255.0, blue: 0xE0/255.0, alpha: 1).cgColor,
+        NSColor(srgbRed: 0xFF/255.0, green: 0xE1/255.0, blue: 0xA6/255.0, alpha: 1).cgColor,
+        NSColor(srgbRed: 0x99/255.0, green: 0xF7/255.0, blue: 0xFF/255.0, alpha: 1).cgColor
+      ]
+      midGrad.locations = [0.0, 0.31, 0.74, 1.0]
+      midGrad.startPoint = CGPoint(x: 0.0, y: 0.5)
+      midGrad.endPoint = CGPoint(x: 1.0, y: 0.5)
+      let midMask = CAShapeLayer()
+      midMask.frame = bounds
+      midMask.path = midPath
+      midGrad.mask = midMask
+      decorRoot.addSublayer(midGrad)
+
+      // 3. Inner light lavender-white panel fill (inset 5pt)
+      let fillRect = bubbleRect.insetBy(dx: 5.0, dy: 5.0)
+      let fillPath = citlaliChamferPath(rect: fillRect, leftRadius: max(6, leftR - 5.0), chamfer: max(4, chamfer - 3.5))
+      let fillGrad = CAGradientLayer()
+      fillGrad.frame = bounds
+      fillGrad.colors = [
+        NSColor(srgbRed: 0xEF/255.0, green: 0xEE/255.0, blue: 0xFF/255.0, alpha: 0.99).cgColor,
+        NSColor(srgbRed: 0xFC/255.0, green: 0xFA/255.0, blue: 0xFF/255.0, alpha: 0.99).cgColor,
+        NSColor(srgbRed: 0xF4/255.0, green: 0xF4/255.0, blue: 0xFF/255.0, alpha: 0.99).cgColor
+      ]
+      fillGrad.startPoint = CGPoint(x: 0.5, y: 0.0)
+      fillGrad.endPoint = CGPoint(x: 0.5, y: 1.0)
+      let fillMask = CAShapeLayer()
+      fillMask.frame = bounds
+      fillMask.path = fillPath
+      fillGrad.mask = fillMask
+      decorRoot.addSublayer(fillGrad)
+
+      // 4. Bottom alternating obsidian zigzag pattern (#776CBD)
+      let zzPath = CGMutablePath()
+      let zzStartX = bubbleRect.minX + 128.0
+      let zzEndX = bubbleRect.maxX - 24.0
+      let zzY = bubbleRect.maxY - 6.0
+      var x = zzStartX
+      while x + 28.0 <= zzEndX {
+        // Downward triangle
+        zzPath.move(to: CGPoint(x: x + 1, y: zzY))
+        zzPath.addLine(to: CGPoint(x: x + 11, y: zzY))
+        zzPath.addLine(to: CGPoint(x: x + 6, y: zzY + 4.8))
+        zzPath.closeSubpath()
+        // Upward triangle
+        zzPath.move(to: CGPoint(x: x + 16, y: zzY + 5.2))
+        zzPath.addLine(to: CGPoint(x: x + 26, y: zzY + 5.2))
+        zzPath.addLine(to: CGPoint(x: x + 21, y: zzY + 0.5))
+        zzPath.closeSubpath()
+        x += 30.0
+      }
+      let zzLayer = CAShapeLayer()
+      zzLayer.frame = bounds
+      zzLayer.path = zzPath
+      zzLayer.fillColor = NSColor(srgbRed: 0x77/255.0, green: 0x6C/255.0, blue: 0xBD/255.0, alpha: 0.88).cgColor
+      decorRoot.addSublayer(zzLayer)
+
+      // 5. Top-right diamond star trim (trim@2x.png)
+      if let trimAsset = asset(named: "trim.png"), let img = trimAsset.firstFrame {
+        let trimLayer = CALayer()
+        trimLayer.contents = img
+        trimLayer.contentsScale = trimAsset.scale
+        trimLayer.contentsGravity = .resizeAspect
+        trimLayer.frame = NSRect(x: bubbleRect.maxX - 134, y: bubbleRect.minY - 10, width: 112, height: 22)
+        decorRoot.addSublayer(trimLayer)
+      }
+
+      // 6. Right-edge diamond seal (seal@2x.png)
+      if let sealAsset = asset(named: "seal.png"), let img = sealAsset.firstFrame {
+        let sealLayer = CALayer()
+        sealLayer.contents = img
+        sealLayer.contentsScale = sealAsset.scale
+        sealLayer.contentsGravity = .resizeAspect
+        sealLayer.frame = NSRect(x: bubbleRect.maxX - 10, y: bubbleRect.minY + 3, width: 22, height: 34)
+        decorRoot.addSublayer(sealLayer)
+      }
+    } else if skinFolderID == "citlali_02" {
+      // --- Citlali Night (睡衣版): Lavender double frame + dashed stitch + scalloped lace + floating pet ---
+      let radius = min(25.0, min(bubbleRect.width, bubbleRect.height) * 0.44)
+      let outerPath = CGPath(roundedRect: bubbleRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+
+      // 1. Bottom scalloped lace wave (rendered right below the bottom edge)
+      let laceFill = CGMutablePath()
+      let laceInner = CGMutablePath()
+      let laceStartX = bubbleRect.minX + 20.0
+      let laceEndX = bubbleRect.maxX - 20.0
+      let laceY = bubbleRect.maxY - 1.5
+      let step: CGFloat = 17.0
+      var lx = laceStartX
+      while lx + step <= laceEndX {
+        let cx = lx + step * 0.5
+        let rOut = step * 0.5
+        laceFill.move(to: CGPoint(x: lx, y: laceY))
+        laceFill.addArc(center: CGPoint(x: cx, y: laceY), radius: rOut, startAngle: .pi, endAngle: 0, clockwise: true)
+        laceFill.closeSubpath()
+
+        let rIn = step * 0.30
+        laceInner.move(to: CGPoint(x: cx - rIn, y: laceY))
+        laceInner.addArc(center: CGPoint(x: cx, y: laceY), radius: rIn, startAngle: .pi, endAngle: 0, clockwise: true)
+        lx += step
+      }
+      let laceLayer = CAShapeLayer()
+      laceLayer.frame = bounds
+      laceLayer.path = laceFill
+      laceLayer.fillColor = NSColor(srgbRed: 0xFC/255.0, green: 0xF8/255.0, blue: 0xFF/255.0, alpha: 0.99).cgColor
+      laceLayer.strokeColor = NSColor(srgbRed: 0xA8/255.0, green: 0x8A/255.0, blue: 0xCA/255.0, alpha: 0.95).cgColor
+      laceLayer.lineWidth = 1.5
+      decorRoot.addSublayer(laceLayer)
+
+      let laceInnerLayer = CAShapeLayer()
+      laceInnerLayer.frame = bounds
+      laceInnerLayer.path = laceInner
+      laceInnerLayer.fillColor = nil
+      laceInnerLayer.strokeColor = NSColor(srgbRed: 0xD6/255.0, green: 0xC1/255.0, blue: 0xED/255.0, alpha: 0.92).cgColor
+      laceInnerLayer.lineWidth = 1.3
+      decorRoot.addSublayer(laceInnerLayer)
+
+      // 2. Main lavender rounded frame
+      let mainLayer = CAShapeLayer()
+      mainLayer.frame = bounds
+      mainLayer.path = outerPath
+      mainLayer.fillColor = NSColor(srgbRed: 0xFC/255.0, green: 0xF7/255.0, blue: 0xFF/255.0, alpha: 0.99).cgColor
+      mainLayer.strokeColor = NSColor(srgbRed: 0x92/255.0, green: 0x75/255.0, blue: 0xB4/255.0, alpha: 1.0).cgColor
+      mainLayer.lineWidth = 2.8
+      mainLayer.shadowColor = NSColor(srgbRed: 0x40/255.0, green: 0x30/255.0, blue: 0x54/255.0, alpha: 1.0).cgColor
+      mainLayer.shadowOpacity = 0.16
+      mainLayer.shadowRadius = 5.0
+      mainLayer.shadowOffset = CGSize(width: 0, height: 2.0)
+      mainLayer.shadowPath = outerPath
+      decorRoot.addSublayer(mainLayer)
+
+      // 3. Soft inner lavender rim (inset 2.8pt)
+      let rimRect = bubbleRect.insetBy(dx: 2.8, dy: 2.8)
+      let rimLayer = CAShapeLayer()
+      rimLayer.frame = bounds
+      rimLayer.path = CGPath(roundedRect: rimRect, cornerWidth: max(6, radius - 2.8), cornerHeight: max(6, radius - 2.8), transform: nil)
+      rimLayer.fillColor = nil
+      rimLayer.strokeColor = NSColor(srgbRed: 0xE2/255.0, green: 0xD1/255.0, blue: 0xF4/255.0, alpha: 0.95).cgColor
+      rimLayer.lineWidth = 2.5
+      decorRoot.addSublayer(rimLayer)
+
+      // 4. Inner dashed stitch border (inset 6pt)
+      let dashRect = bubbleRect.insetBy(dx: 6.0, dy: 6.0)
+      let dashLayer = CAShapeLayer()
+      dashLayer.frame = bounds
+      dashLayer.path = CGPath(roundedRect: dashRect, cornerWidth: max(5, radius - 6.0), cornerHeight: max(5, radius - 6.0), transform: nil)
+      dashLayer.fillColor = nil
+      dashLayer.strokeColor = NSColor(srgbRed: 0xC1/255.0, green: 0xA8/255.0, blue: 0xDB/255.0, alpha: 0.95).cgColor
+      dashLayer.lineWidth = 1.35
+      dashLayer.lineDashPattern = [4.0, 3.5]
+      decorRoot.addSublayer(dashLayer)
+
+      // 5. Top-left floating plush shark ornament (pet@2x.png)
+      if let petAsset = asset(named: "pet.png"), let img = petAsset.firstFrame {
+        let petLayer = CALayer()
+        petLayer.contents = img
+        petLayer.contentsScale = petAsset.scale
+        petLayer.contentsGravity = .resizeAspect
+        petLayer.frame = NSRect(x: bubbleRect.minX - 8, y: bubbleRect.minY - 34, width: 64, height: 54)
+        let bob = CABasicAnimation(keyPath: "transform.translation.y")
+        bob.fromValue = -1.5
+        bob.toValue = 2.0
+        bob.duration = 2.1
+        bob.autoreverses = true
+        bob.repeatCount = .infinity
+        bob.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        bob.isRemovedOnCompletion = false
+        petLayer.add(bob, forKey: "petBob")
+        decorRoot.addSublayer(petLayer)
+      }
+    }
+  }
+
   private func effectiveBubbleInsets(for spec: SkinSchemeSpec, linear: Bool, hasPreedit: Bool) -> SkinEdgeInsets {
     if manifest.liveActor != nil {
-      // Sleek capsule leaving generous top headroom for Citlali's halo/hair to protrude above the border.
+      let rightPad: CGFloat = (skinFolderID == "citlali_01") ? 18.0 : 10.0
+      let bottomPad: CGFloat = (skinFolderID == "citlali_02") ? 14.0 : 8.0
+      // Sleek capsule leaving generous top headroom for Citlali's halo/hair & ornaments to protrude above the border.
       if linear && !hasPreedit {
-        return SkinEdgeInsets(top: 66.0, bottom: 8.0, left: 10.0, right: 10.0)
+        return SkinEdgeInsets(top: 66.0, bottom: bottomPad, left: 10.0, right: rightPad)
       } else if linear {
-        return SkinEdgeInsets(top: 48.0, bottom: 8.0, left: 10.0, right: 10.0)
+        return SkinEdgeInsets(top: 48.0, bottom: bottomPad, left: 10.0, right: rightPad)
       } else {
-        return SkinEdgeInsets(top: 22.0, bottom: 10.0, left: 10.0, right: 10.0)
+        return SkinEdgeInsets(top: 26.0, bottom: bottomPad + 2.0, left: 10.0, right: rightPad)
       }
     }
     let base = bubbleInsets(for: spec, linear: linear)
@@ -946,15 +1190,22 @@ final class SquirrelSkin {
       return (root, nil, nil, nil)
     }
 
-    // 1. Crisp pure-vector double-ring speech bubble (replaces blurry 9-patch raster PNG)
+    // 1. Crisp pure-vector background bubble (or custom Citlali obsidian / lace frame)
     let bInsets = effectiveBubbleInsets(for: spec, linear: linear, hasPreedit: hasPreedit)
-    let outerBubble = CAShapeLayer()
-    outerBubble.name = "skin_bg_outer"
-    let innerBubble = CAShapeLayer()
-    innerBubble.name = "skin_bg_inner"
-    configureVectorBubble(outerLayer: outerBubble, innerLayer: innerBubble, in: bounds, insets: bInsets)
-    root.addSublayer(outerBubble)
-    root.addSublayer(innerBubble)
+    if skinFolderID == "citlali_01" || skinFolderID == "citlali_02" {
+      let decorRoot = CALayer()
+      decorRoot.name = "citlali_decor"
+      configureCitlaliDecor(in: decorRoot, bounds: bounds, insets: bInsets)
+      root.addSublayer(decorRoot)
+    } else {
+      let outerBubble = CAShapeLayer()
+      outerBubble.name = "skin_bg_outer"
+      let innerBubble = CAShapeLayer()
+      innerBubble.name = "skin_bg_inner"
+      configureVectorBubble(outerLayer: outerBubble, innerLayer: innerBubble, in: bounds, insets: bInsets)
+      root.addSublayer(outerBubble)
+      root.addSublayer(innerBubble)
+    }
 
     // 2. Expand / Collapse vector chevron button (⌄ / ⌃)
     var expandRect: NSRect?
@@ -1049,7 +1300,9 @@ final class SquirrelSkin {
 
     for sub in root.sublayers ?? [] {
       guard let name = sub.name else { continue }
-      if name == "skin_bg_outer", let sl = sub as? CAShapeLayer {
+      if name == "citlali_decor" {
+        configureCitlaliDecor(in: sub, bounds: bounds, insets: bInsets)
+      } else if name == "skin_bg_outer", let sl = sub as? CAShapeLayer {
         outerLayer = sl
       } else if name == "skin_bg_inner", let sl = sub as? CAShapeLayer {
         innerLayer = sl
