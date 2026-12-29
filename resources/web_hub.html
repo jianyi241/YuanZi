@@ -535,6 +535,8 @@
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
           <label class="toggle-label"><input type="checkbox" id="optMood"><span>打字互动换动作（当前角色）</span></label>
           <label class="toggle-label"><input type="checkbox" id="optRandom"><span>每次输入随机换肤</span></label>
+          <button class="btn sm" id="btnImportSkin">导入皮肤包 (.yzskin / .zip)</button>
+          <input type="file" id="importSkinInput" accept=".yzskin,.zip" style="display:none;">
           <button class="btn primary sm" id="btnRandomSkin">
             <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
             立即随机换一套
@@ -1224,6 +1226,10 @@ async function loadSkins() {
     ['qingxiao', '清宵'],
     ['furina', '芙宁娜']
   ];
+  const knownSeries = new Set(['citlali', 'columbina', 'firefly', 'qingxiao', 'furina']);
+  if (skinsData.skins.some(s => !knownSeries.has(s.series))) {
+    seriesOrder.push(['custom', '自定义导入']);
+  }
   $('#seriesSeg').innerHTML = seriesOrder.map(([k, label]) =>
     `<button data-series="${k}" class="${k === activeSeries ? 'active' : ''}">${label}</button>`
   ).join('');
@@ -1252,7 +1258,12 @@ function positionPopoverForCard(card, panelW, panelH) {
 
 function renderSkinGrid() {
   if (!skinsData) return;
-  const list = activeSeries === 'all' ? skinsData.skins : skinsData.skins.filter(s => s.series === activeSeries);
+  const knownSeries = new Set(['citlali', 'columbina', 'firefly', 'qingxiao', 'furina']);
+  const list = activeSeries === 'all'
+    ? skinsData.skins
+    : (activeSeries === 'custom'
+        ? skinsData.skins.filter(s => !knownSeries.has(s.series))
+        : skinsData.skins.filter(s => s.series === activeSeries));
   $('#skinGrid').innerHTML = list.map(s => {
     const sel = s.id === skinsData.selectedSkinID;
     return `
@@ -1316,26 +1327,103 @@ async function previewSkin(skin, cardEl) {
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, W, H);
 
-    // 1. Exact pure-vector double-ring speech bubble (1:1 with SquirrelSkin.configureVectorBubble)
-    ctx.save();
-    ctx.shadowColor = 'rgba(56, 36, 66, 0.16)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 1.5;
-    drawRoundedRectPath(ctx, b.x, b.y, b.w, b.h, b.r);
-    ctx.fillStyle = 'rgba(250, 249, 252, 0.99)';
-    ctx.fill();
-    ctx.restore();
+    // 1. Exact pure-vector speech bubble (including Citlali Day obsidian chamfer & Night lavender lace!)
+    function drawChamferPath(x, y, w, h, lr, ch) {
+      const r = Math.min(lr, h * 0.48, w * 0.25);
+      const c = Math.min(ch, h * 0.42, w * 0.25);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - c, y);
+      ctx.lineTo(x + w, y + c);
+      ctx.lineTo(x + w, y + h - c);
+      ctx.lineTo(x + w - c, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.arcTo(x, y + h, x, y + h - r, r);
+      ctx.lineTo(x, y + r);
+      ctx.arcTo(x, y, x + r, y, r);
+      ctx.closePath();
+    }
 
-    drawRoundedRectPath(ctx, b.x, b.y, b.w, b.h, b.r);
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 2.0;
-    ctx.stroke();
+    if (layout.borderStyle === 'citlali_day') {
+      const lr = Math.min(26, b.h * 0.44), ch = Math.min(18, b.h * 0.34);
+      ctx.save();
+      ctx.shadowColor = 'rgba(46, 38, 87, 0.20)';
+      ctx.shadowBlur = 10; ctx.shadowOffsetY = 2;
+      drawChamferPath(b.x, b.y, b.w, b.h, lr, ch);
+      const gOut = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h * 0.85);
+      gOut.addColorStop(0, '#39345E'); gOut.addColorStop(0.5, '#756ABE'); gOut.addColorStop(1, '#393169');
+      ctx.fillStyle = gOut; ctx.fill();
+      ctx.restore();
 
-    drawRoundedRectPath(ctx, b.x + 2.1, b.y + 2.1, b.w - 4.2, b.h - 4.2, Math.max(4, b.r - 2.1));
-    ctx.strokeStyle = accent + '38';
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
+      drawChamferPath(b.x + 3, b.y + 3, b.w - 6, b.h - 6, Math.max(8, lr - 3), Math.max(6, ch - 2));
+      const gMid = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y);
+      gMid.addColorStop(0, '#83DEFF'); gMid.addColorStop(0.31, '#AFA0E0'); gMid.addColorStop(0.74, '#FFE1A6'); gMid.addColorStop(1, '#99F7FF');
+      ctx.fillStyle = gMid; ctx.fill();
+
+      drawChamferPath(b.x + 5, b.y + 5, b.w - 10, b.h - 10, Math.max(6, lr - 5), Math.max(4, ch - 3.5));
+      const gFill = ctx.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
+      gFill.addColorStop(0, '#EFEEFF'); gFill.addColorStop(0.5, '#FCFAFF'); gFill.addColorStop(1, '#F4F4FF');
+      ctx.fillStyle = gFill; ctx.fill();
+
+      // Bottom zigzag pattern
+      ctx.fillStyle = 'rgba(119, 108, 189, 0.88)';
+      const zzY = b.y + b.h - 6;
+      for (let zx = b.x + 128; zx + 28 <= b.x + b.w - 24; zx += 30) {
+        ctx.beginPath();
+        ctx.moveTo(zx + 1, zzY); ctx.lineTo(zx + 11, zzY); ctx.lineTo(zx + 6, zzY + 4.8); ctx.closePath(); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(zx + 16, zzY + 5.2); ctx.lineTo(zx + 26, zzY + 5.2); ctx.lineTo(zx + 21, zzY + 0.5); ctx.closePath(); ctx.fill();
+      }
+    } else if (layout.borderStyle === 'citlali_night') {
+      const nr = Math.min(25, Math.min(b.w, b.h) * 0.44);
+      // Bottom scalloped lace wave
+      const laceY = b.y + b.h - 1.5, step = 17;
+      for (let lx = b.x + 20; lx + step <= b.x + b.w - 20; lx += step) {
+        const cx = lx + step * 0.5;
+        ctx.beginPath(); ctx.arc(cx, laceY, step * 0.5, 0, Math.PI, false); ctx.closePath();
+        ctx.fillStyle = '#FCF8FF'; ctx.fill();
+        ctx.strokeStyle = '#A88ACA'; ctx.lineWidth = 1.4; ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, laceY, step * 0.30, 0, Math.PI, false);
+        ctx.strokeStyle = '#D6C1ED'; ctx.lineWidth = 1.2; ctx.stroke();
+      }
+      ctx.save();
+      ctx.shadowColor = 'rgba(64, 48, 84, 0.16)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 2;
+      drawRoundedRectPath(ctx, b.x, b.y, b.w, b.h, nr);
+      ctx.fillStyle = '#FCF7FF'; ctx.fill();
+      ctx.restore();
+
+      drawRoundedRectPath(ctx, b.x, b.y, b.w, b.h, nr);
+      ctx.strokeStyle = '#9275B4'; ctx.lineWidth = 2.8; ctx.stroke();
+
+      drawRoundedRectPath(ctx, b.x + 2.8, b.y + 2.8, b.w - 5.6, b.h - 5.6, Math.max(6, nr - 2.8));
+      ctx.strokeStyle = '#E2D1F4'; ctx.lineWidth = 2.4; ctx.stroke();
+
+      ctx.save();
+      ctx.setLineDash([4, 3.5]);
+      drawRoundedRectPath(ctx, b.x + 6, b.y + 6, b.w - 12, b.h - 12, Math.max(5, nr - 6));
+      ctx.strokeStyle = '#C1A8DB'; ctx.lineWidth = 1.35; ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.shadowColor = 'rgba(56, 36, 66, 0.16)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 1.5;
+      drawRoundedRectPath(ctx, b.x, b.y, b.w, b.h, b.r);
+      ctx.fillStyle = 'rgba(250, 249, 252, 0.99)';
+      ctx.fill();
+      ctx.restore();
+
+      drawRoundedRectPath(ctx, b.x, b.y, b.w, b.h, b.r);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+
+      drawRoundedRectPath(ctx, b.x + 2.1, b.y + 2.1, b.w - 4.2, b.h - 4.2, Math.max(4, b.r - 2.1));
+      ctx.strokeStyle = accent + '38';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
 
     // 2. Exact candidate text row + vector expand chevron
     ctx.font = '16px "PingFang SC", -apple-system, sans-serif';
@@ -1426,6 +1514,26 @@ $('#btnRandomSkin').addEventListener('click', async () => {
   renderSkinGrid();
   const s = skinsData.skins.find(x => x.id === data.selectedSkinID);
   if (s) toast('已随机切换：' + s.name);
+});
+$('#btnImportSkin').addEventListener('click', () => $('#importSkinInput').click());
+$('#importSkinInput').addEventListener('change', async e => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  toast('正在导入皮肤包…');
+  const buf = await file.arrayBuffer();
+  const res = await fetch('/api/skin/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: buf
+  });
+  const d = await res.json();
+  e.target.value = '';
+  if (d.ok) {
+    toast(`已导入并应用皮肤「${d.name || d.id}」`);
+    await loadSkins();
+  } else {
+    toast('导入失败：' + (d.error || '未知错误'));
+  }
 });
 
 // ===================== TAB 3: VIRTUAL KEYBOARD (Mac 78-Key / Windows 87-Key TKL) =====================

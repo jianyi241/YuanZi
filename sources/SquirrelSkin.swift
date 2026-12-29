@@ -1088,6 +1088,48 @@ final class SquirrelSkin {
 
     var overlaysOut: [[String: Any]] = []
     var actorFrame: NSRect?
+    if skinFolderID == "citlali_01" {
+      overlaysOut.append([
+        "image": "trim.png",
+        "x": Double(bubbleX + bubbleW - 134),
+        "y": Double(bubbleY - 10),
+        "w": 112.0,
+        "h": 22.0,
+        "isAtlas": false,
+        "frameW": 268,
+        "frameH": 52,
+        "cols": 1,
+        "count": 1,
+        "delayMs": 42
+      ])
+      overlaysOut.append([
+        "image": "seal.png",
+        "x": Double(bubbleX + bubbleW - 10),
+        "y": Double(bubbleY + 3),
+        "w": 22.0,
+        "h": 34.0,
+        "isAtlas": false,
+        "frameW": 72,
+        "frameH": 112,
+        "cols": 1,
+        "count": 1,
+        "delayMs": 42
+      ])
+    } else if skinFolderID == "citlali_02" {
+      overlaysOut.append([
+        "image": "pet.png",
+        "x": Double(bubbleX - 8),
+        "y": Double(bubbleY - 34),
+        "w": 64.0,
+        "h": 54.0,
+        "isAtlas": false,
+        "frameW": 220,
+        "frameH": 188,
+        "cols": 1,
+        "count": 1,
+        "delayMs": 42
+      ])
+    }
     if let live = manifest.liveActor {
       let sz = Double(live.size)
       let ox = Double(live.offsetX ?? 0)
@@ -1158,9 +1200,13 @@ final class SquirrelSkin {
       }
     }
 
+    let borderStyle = (skinFolderID == "citlali_01") ? "citlali_day"
+      : ((skinFolderID == "citlali_02") ? "citlali_night" : "default")
+
     return [
       "panelW": Double(panelW),
       "panelH": Double(panelH),
+      "borderStyle": borderStyle,
       "bubble": ["x": Double(bubbleX), "y": Double(bubbleY), "w": Double(bubbleW), "h": Double(bubbleH), "r": Double(radius)],
       "text": ["x": Double(tInsets.left), "y": Double(tInsets.top), "midY": Double(tInsets.top + contentHeight * 0.5)],
       "overlays": overlaysOut,

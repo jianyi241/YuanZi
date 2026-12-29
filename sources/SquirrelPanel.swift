@@ -50,6 +50,8 @@ final class SquirrelPanel: NSPanel {
   private var lastPage: Bool = true
   private var pagingUp: Bool?
   private var isPanelVisible: Bool = false
+  private var lastPetHugTime: CFTimeInterval = 0
+  private var mouseInsideLiveActor: Bool = false
 
   init(position: NSRect) {
     self.position = position
@@ -107,6 +109,14 @@ final class SquirrelPanel: NSPanel {
     switch event.type {
     case .leftMouseDown:
       let pt = mousePosition()
+      if !liveActorHost.isHidden, let contentView {
+        let cvPt = contentView.convert(self.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+        if liveActorHost.frame.contains(cvPt) {
+          lastPetHugTime = CACurrentMediaTime()
+          liveActorHost.triggerReaction(.commit)
+          break
+        }
+      }
       if !isExpanded && view.isExpandToggleClick(at: pt) {
         expandChevronDown = true
         break
@@ -182,6 +192,7 @@ final class SquirrelPanel: NSPanel {
       acceptsMouseMovedEvents = true
     case .mouseExited:
       acceptsMouseMovedEvents = false
+      mouseInsideLiveActor = false
       if isExpanded {
         gridView.updateHover(at: nil)
         break
@@ -191,6 +202,18 @@ final class SquirrelPanel: NSPanel {
       }
       pagingUp = nil
     case .mouseMoved:
+      if !liveActorHost.isHidden, let contentView {
+        let cvPt = contentView.convert(self.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+        let inside = liveActorHost.frame.contains(cvPt)
+        if inside {
+          let now = CACurrentMediaTime()
+          if !mouseInsideLiveActor || (now - lastPetHugTime > 1.8) {
+            lastPetHugTime = now
+            liveActorHost.triggerReaction(.commit)
+          }
+        }
+        mouseInsideLiveActor = inside
+      }
       if isExpanded {
         let gridPt = gridView.convert(self.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
         gridView.updateHover(at: gridPt)

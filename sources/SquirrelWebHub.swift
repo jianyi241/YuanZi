@@ -304,6 +304,11 @@ final class SquirrelWebHub {
       return
     }
 
+    if method == "POST" && path == "/api/skin/import" {
+      handleSkinImport(body: body, conn: conn)
+      return
+    }
+
     if method == "GET" && path == "/api/storage" {
       serveStorage(conn)
       return
@@ -614,7 +619,78 @@ final class SquirrelWebHub {
     case "firefly": return "流萤"
     case "qingxiao": return "清宵"
     case "furina": return "芙宁娜"
-    default: return "其他皮肤"
+    default: return "自定义皮肤"
+    }
+  }
+
+  private func handleSkinImport(body: Data, conn: NWConnection) {
+    guard !body.isEmpty else {
+      sendJSON(conn, ["ok": false, "error": "上传的皮肤包为空"])
+      return
+    }
+    let fm = FileManager.default
+    let zipURL = fm.temporaryDirectory.appendingPathComponent("yuanzi-skin-\(UUID().uuidString).zip")
+    let outDir = fm.temporaryDirectory.appendingPathComponent("yuanzi-skin-out-\(UUID().uuidString)", isDirectory: true)
+    defer {
+      try? fm.removeItem(at: zipURL)
+      try? fm.removeItem(at: outDir)
+    }
+    do {
+      try body.write(to: zipURL)
+      try fm.createDirectory(at: outDir, withIntermediateDirectories: true)
+      let proc = Process()
+      proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+      proc.arguments = ["-x", "-k", zipURL.path, outDir.path]
+      try proc.run()
+      proc.waitUntilExit()
+      guard proc.terminationStatus == 0 else {
+        sendJSON(conn, ["ok": false, "error": "皮肤包解压失败，请确认是有效的 .yzskin 或 .zip 文件"])
+        return
+      }
+
+      // Locate skin.json either at root or inside a single subdirectory
+      var skinRoot: URL?
+      if fm.fileExists(atPath: outDir.appendingPathComponent("skin.json").path) {
+        skinRoot = outDir
+      } else if let children = try? fm.contentsOfDirectory(at: outDir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
+        for child in children where child.lastPathComponent != "__MACOSX" {
+          if fm.fileExists(atPath: child.appendingPathComponent("skin.json").path) {
+            skinRoot = child
+            break
+          }
+        }
+      }
+
+      guard let srcRoot = skinRoot,
+            let manifestData = try? Data(contentsOf: srcRoot.appendingPathComponent("skin.json")),
+            let manifest = try? JSONDecoder().decode(SkinManifest.self, from: manifestData) else {
+        sendJSON(conn, ["ok": false, "error": "皮肤包内未找到合法的 skin.json 规范文件"])
+        return
+      }
+
+      let rawID = (srcRoot == outDir ? "custom_\(Int(Date().timeIntervalSince1970))" : srcRoot.lastPathComponent)
+      let safeID = String(rawID.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }.prefix(48))
+      let finalID = safeID.isEmpty ? "custom_\(Int(Date().timeIntervalSince1970))" : safeID
+
+      let skinsRoot = SquirrelApp.userDir.appendingPathComponent("skins", isDirectory: true)
+      try fm.createDirectory(at: skinsRoot, withIntermediateDirectories: true)
+      let dstDir = skinsRoot.appendingPathComponent(finalID, isDirectory: true)
+      if fm.fileExists(atPath: dstDir.path) {
+        try fm.removeItem(at: dstDir)
+      }
+      try fm.copyItem(at: srcRoot, to: dstDir)
+
+      DispatchQueue.main.async {
+        SquirrelSkinManager.shared.clearCache()
+        #if SQUIRREL_SANDBOX
+        SquirrelSkinManager.shared.selectSkin(id: finalID)
+        #else
+        NSApp.squirrelAppDelegate.selectSkin(id: finalID)
+        #endif
+        self.sendJSON(conn, ["ok": true, "id": finalID, "name": manifest.name])
+      }
+    } catch {
+      sendJSON(conn, ["ok": false, "error": error.localizedDescription])
     }
   }
 
