@@ -535,6 +535,7 @@
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
           <label class="toggle-label"><input type="checkbox" id="optMood"><span>打字互动换动作（当前角色）</span></label>
           <label class="toggle-label"><input type="checkbox" id="optRandom"><span>每次输入随机换肤</span></label>
+          <button class="btn sm" id="btnSkinSpec">皮肤包规范</button>
           <button class="btn sm" id="btnImportSkin">导入皮肤包 (.yzskin / .zip)</button>
           <input type="file" id="importSkinInput" accept=".yzskin,.zip" style="display:none;">
           <button class="btn primary sm" id="btnRandomSkin">
@@ -871,6 +872,83 @@
       <div style="display:flex;gap:8px;">
         <button class="btn sm" id="btnRepairInputSource">一键修复输入法连接</button>
         <button class="btn primary sm" id="btnRecheckDiag">重新检测</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask" id="skinSpecModal">
+  <div class="modal-box" style="max-width:680px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+      <div>
+        <div class="card-title">原字皮肤包规范（.yzskin v1.0）</div>
+        <div class="card-sub">标准 ZIP 压缩包（.yzskin / .zip），导入后免编译立即生效，Mac / Windows 通用</div>
+      </div>
+      <button class="btn sm" id="btnCloseSkinSpec">关闭</button>
+    </div>
+    <div style="max-height:62vh;overflow-y:auto;font-size:13px;line-height:1.65;color:var(--text);display:flex;flex-direction:column;gap:12px;padding-right:4px;">
+      <div style="background:#f8fafc;border-radius:12px;padding:12px 14px;">
+        <div style="font-weight:700;margin-bottom:6px;">1. 压缩包目录结构</div>
+        <pre style="margin:0;font-family:ui-monospace,SFMono-Regular,monospace;font-size:12px;color:#334155;overflow-x:auto;">my_role_01.yzskin (ZIP)
+└── my_role_01/
+    ├── skin.json        # 【必填】名称、边距、边框与角色配置
+    ├── poster.png       # 【实时互动版必填】缩略图与预览静态图
+    ├── live.html        # 【实时互动版必填】透明背景 WebGL/Canvas 骨骼页
+    └── actor@2x.yza     # 【帧动画版可选】YZA1 雪碧图（或 @2x.png 静态图）</pre>
+      </div>
+
+      <div style="background:#f8fafc;border-radius:12px;padding:12px 14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+          <span style="font-weight:700;">2. skin.json 标准模板（实时骨骼互动版）</span>
+          <button class="btn sm" id="btnCopySkinSpecJson">复制模板 JSON</button>
+        </div>
+        <pre id="skinSpecJsonPre" style="margin:0;font-family:ui-monospace,SFMono-Regular,monospace;font-size:11.5px;color:#1e293b;overflow-x:auto;">{
+  "name": "角色名 · 01 皮肤标题",
+  "version": "1.0",
+  "author": "YourName",
+  "liveActor": {
+    "html": "live.html",
+    "poster": "poster.png",
+    "side": "left",
+    "size": 146,
+    "expandedSize": 170,
+    "offsetX": -4,
+    "offsetY": -2
+  },
+  "horizontal": {
+    "backgroundImage": "poster.png",
+    "imageWidth": 420, "imageHeight": 144,
+    "stretchModeH": 0, "stretchLeft": 24, "stretchRight": 24,
+    "stretchModeV": 0, "stretchTop": 16, "stretchBottom": 16,
+    "pinyinMargin": { "top": 64, "bottom": 16, "left": 144, "right": 26 },
+    "candidateMargin": { "top": 88, "bottom": 16, "left": 144, "right": 26 },
+    "overlays": []
+  },
+  "vertical": {
+    "backgroundImage": "poster.png",
+    "imageWidth": 460, "imageHeight": 240,
+    "stretchModeH": 0, "stretchLeft": 24, "stretchRight": 24,
+    "stretchModeV": 0, "stretchTop": 16, "stretchBottom": 16,
+    "pinyinMargin": { "top": 38, "bottom": 22, "left": 158, "right": 26 },
+    "candidateMargin": { "top": 38, "bottom": 22, "left": 158, "right": 26 },
+    "overlays": []
+  }
+}</pre>
+      </div>
+
+      <div style="background:#f8fafc;border-radius:12px;padding:12px 14px;">
+        <div style="font-weight:700;margin-bottom:6px;">3. live.html 宿主互动接口协议</div>
+        <div style="color:var(--muted);font-size:12.5px;">
+          • <code>window.citlali.setVisible(bool)</code>：候选框显隐（隐藏时停止动画以保持 0% CPU）<br>
+          • <code>window.citlali.key()</code>：敲字触发<br>
+          • <code>window.citlali.erase()</code>：退格触发<br>
+          • <code>window.citlali.move(col, row)</code>：候选词焦点切换（用于视线跟随）<br>
+          • <code>window.citlali.select()</code>：鼠标轻抚/轻点人物触发（如抱紧玩偶）
+        </div>
+      </div>
+
+      <div style="background:#eff6ff;border-radius:12px;padding:10px 14px;color:#1e40af;font-size:12.5px;">
+        <strong>打包与导入：</strong>将皮肤目录压缩为 <code>.zip</code>（或改后缀 <code>.yzskin</code>），点击「导入皮肤包」即可自动解压安装到 <code>~/Library/Rime/skins/</code> 并立即生效。
       </div>
     </div>
   </div>
@@ -1516,6 +1594,14 @@ $('#btnRandomSkin').addEventListener('click', async () => {
   if (s) toast('已随机切换：' + s.name);
 });
 $('#btnImportSkin').addEventListener('click', () => $('#importSkinInput').click());
+$('#btnSkinSpec').addEventListener('click', () => $('#skinSpecModal').classList.add('open'));
+$('#btnCloseSkinSpec').addEventListener('click', () => $('#skinSpecModal').classList.remove('open'));
+$('#skinSpecModal').addEventListener('click', e => { if (e.target === $('#skinSpecModal')) $('#skinSpecModal').classList.remove('open'); });
+$('#btnCopySkinSpecJson').addEventListener('click', async () => {
+  const txt = $('#skinSpecJsonPre').textContent || '';
+  await fetch('/api/clipboard', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ text: txt }) });
+  toast('已复制 skin.json 模板到剪贴板');
+});
 $('#importSkinInput').addEventListener('change', async e => {
   const file = e.target.files?.[0];
   if (!file) return;
