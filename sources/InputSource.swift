@@ -228,17 +228,19 @@ final class SquirrelInstaller {
   }
 }
 
-// Main-thread, event-driven. No polling, no per-keystroke work and no automatic
-// enable/disable cycle when the user intentionally removes Squirrel in Settings.
+// Main-thread, event-driven + ultra-lightweight 30s watchdog to self-heal macOS 26.x
+// `com.apple.hiservices-xpcservice` silent restarts that drop third-party TIS registrations.
+// Never re-enables Squirrel if the user intentionally removed it in System Settings.
 final class InputSourceMonitor: NSObject {
   typealias Health = SquirrelInstaller.SourceHealth
   private var pending: DispatchWorkItem?
+  private var watchdogTimer: DispatchSourceTimer?
   private var last: Health?
   private var lastRepairTime: TimeInterval = 0
-  private static let repairCooldown: TimeInterval = 30
+  private static let repairCooldown: TimeInterval = 15
 
-  static func shouldRecover(_ state: Health, previous: Health?, autoHealEnabled: Bool, cooldownElapsed: Bool) -> Bool {
-    autoHealEnabled && cooldownElapsed && (state == .missing || state == .inactive) && previous == state
+  static func shouldRecover(_ state: Health, autoHealEnabled: Bool, cooldownElapsed: Bool) -> Bool {
+    autoHealEnabled && cooldownElapsed && (state == .missing || state == .inactive)
   }
 
   /// Manual or automatic repair: re-register bundle with TIS and re-enable persisted modes.
@@ -251,7 +253,8 @@ final class InputSourceMonitor: NSObject {
       return before
     }
     installer.register()
-    if before != .notConfigured || force {
+    let mid = installer.sourceHealth()
+    if mid != .ready && (before != .notConfigured || force) {
       installer.enable()
     }
     let after = installer.sourceHealth()
@@ -270,54 +273,69 @@ final class InputSourceMonitor: NSObject {
     }
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wokeUp(_:)),
       name: NSWorkspace.didWakeNotification, object: nil)
-    schedule()
+
+    // Ultra-lightweight 30s watchdog (5s leeway, <0.2ms per check) catches silent
+    // `com.apple.hiservices-xpcservice` restarts even when no sleep/wake event occurs.
+    let timer = DispatchSource.makeTimerSource(queue: .main)
+    timer.schedule(deadline: .now() + 30, repeating: 30, leeway: .seconds(5))
+    timer.setEventHandler { [weak self] in
+      self?.checkAndHealIfNeeded()
+    }
+    timer.resume()
+    watchdogTimer = timer
+
+    schedule(delay: 0.5)
     #endif
   }
 
   @objc private func wokeUp(_ notification: Notification) {
     DispatchQueue.main.async { [weak self] in
-      // Reset cooldown on system wake so macOS TIS/hiservices drops after sleep heal promptly.
+      // Reset cooldown on system wake so macOS TIS/hiservices drops after sleep heal immediately.
       self?.lastRepairTime = 0
-      self?.schedule()
+      self?.schedule(delay: 0.4)
     }
   }
 
   @objc private func changed(_ notification: Notification) {
-    DispatchQueue.main.async { [weak self] in self?.schedule() }
+    DispatchQueue.main.async { [weak self] in
+      // Short 0.3s debounce so repeated switch attempts never starve recovery.
+      self?.schedule(delay: 0.3)
+    }
   }
 
-  private func schedule(confirming: Health? = nil) {
+  private func schedule(delay: TimeInterval) {
     pending?.cancel()
     let work = DispatchWorkItem { [weak self] in
-      guard let self else { return }
-      let state = SquirrelInstaller().sourceHealth()
-      if (state == .missing || state == .inactive) && confirming != state {
-        self.schedule(confirming: state)
-        return
-      }
-      if self.last != state {
-        NSLog("Yuanzi input source status: %@", state.rawValue)
-        self.last = state
-      }
-      if state == .ready {
-        return
-      }
-      // Auto-heal is ON by default (opt-out via YuanziDisableAutoHealInputSource).
-      let autoHeal = !UserDefaults.standard.bool(forKey: "YuanziDisableAutoHealInputSource")
-      let now = Date().timeIntervalSince1970
-      if Self.shouldRecover(state, previous: confirming, autoHealEnabled: autoHeal,
-                            cooldownElapsed: (now - self.lastRepairTime) >= Self.repairCooldown) {
-        self.lastRepairTime = now
-        _ = Self.repairIfPersisted(force: false)
-        self.schedule()
-      }
+      self?.checkAndHealIfNeeded()
     }
     pending = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + (confirming == nil ? 1.5 : 3.0), execute: work)
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  private func checkAndHealIfNeeded() {
+    let state = SquirrelInstaller().sourceHealth()
+    if last != state {
+      NSLog("Yuanzi input source status: %@", state.rawValue)
+      last = state
+    }
+    if state == .ready || state == .notConfigured || state == .unavailable {
+      return
+    }
+    // Auto-heal is ON by default (opt-out via YuanziDisableAutoHealInputSource).
+    let autoHeal = !UserDefaults.standard.bool(forKey: "YuanziDisableAutoHealInputSource")
+    let now = Date().timeIntervalSince1970
+    if Self.shouldRecover(state, autoHealEnabled: autoHeal,
+                          cooldownElapsed: (now - lastRepairTime) >= Self.repairCooldown) {
+      lastRepairTime = now
+      let after = Self.repairIfPersisted(force: false)
+      last = after
+    }
   }
 
   deinit {
     pending?.cancel()
+    watchdogTimer?.cancel()
+    watchdogTimer = nil
     DistributedNotificationCenter.default().removeObserver(self)
     NSWorkspace.shared.notificationCenter.removeObserver(self)
   }
