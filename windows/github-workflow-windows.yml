@@ -1,0 +1,41 @@
+name: Build YuanZi Windows (Phase 1)
+
+on:
+  push:
+    branches:
+      - platform/windows
+    tags:
+      - 'windows-v*'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout YuanZi
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build YuanZiHub.exe & Phase 1 Package
+        shell: pwsh
+        run: ./windows/build_windows.ps1
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: YuanZi-Windows-Phase1-x64
+          path: windows/YuanZi-Windows-Phase1-x64.zip
+          retention-days: 30
+
+      - name: Create GitHub Release (on windows-v* tag)
+        if: startsWith(github.ref, 'refs/tags/windows-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: windows/YuanZi-Windows-Phase1-x64.zip

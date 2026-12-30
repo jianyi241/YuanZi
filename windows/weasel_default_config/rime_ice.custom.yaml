@@ -1,0 +1,7 @@
+# 原字：雾凇拼音过滤器配置
+patch:
+  "engine/filters":
+    - lua_filter@*ice_rank
+    - simplifier@emoji
+    - simplifier@traditionalize
+    - uniquifier
